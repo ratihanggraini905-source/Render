@@ -91,17 +91,23 @@ object NativeAudioTranscoder {
                             if (decodeInfo.size > 0 && pcm != null && !encoderInputDone) {
                                 pcm.position(decodeInfo.offset)
                                 pcm.limit(decodeInfo.offset + decodeInfo.size)
-                                var queued = false
-                                while (!queued) {
+                                val bytesPerFrame = channels * 2
+                                var consumedBytes = 0
+                                while (pcm.hasRemaining()) {
                                     val encoderInput = encoder!!.dequeueInputBuffer(10_000L)
-                                    if (encoderInput >= 0) {
-                                        val target = encoder!!.getInputBuffer(encoderInput) ?: error("Input AAC tidak tersedia")
-                                        target.clear()
-                                        check(pcm.remaining() <= target.remaining()) { "Blok PCM melebihi kapasitas encoder AAC" }
-                                        target.put(pcm)
-                                        encoder!!.queueInputBuffer(encoderInput, 0, decodeInfo.size, decodeInfo.presentationTimeUs, 0)
-                                        queued = true
-                                    }
+                                    if (encoderInput < 0) continue
+                                    val target = encoder!!.getInputBuffer(encoderInput) ?: error("Input AAC tidak tersedia")
+                                    target.clear()
+                                    var chunkSize = minOf(pcm.remaining(), target.remaining())
+                                    chunkSize -= chunkSize % bytesPerFrame
+                                    check(chunkSize > 0) { "Buffer input AAC terlalu kecil untuk satu sampel PCM" }
+                                    val frameOffsetUs = (consumedBytes.toLong() * 1_000_000L) / (sampleRate.toLong() * bytesPerFrame)
+                                    val chunk = pcm.slice()
+                                    chunk.limit(chunkSize)
+                                    target.put(chunk)
+                                    pcm.position(pcm.position() + chunkSize)
+                                    encoder!!.queueInputBuffer(encoderInput, 0, chunkSize, decodeInfo.presentationTimeUs + frameOffsetUs, 0)
+                                    consumedBytes += chunkSize
                                 }
                             }
                             decoder!!.releaseOutputBuffer(outputIndex, false)
