@@ -38,6 +38,11 @@ object NativeAudioTranscoder {
             val maxInput = if (inputFormat.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE))
                 inputFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE).coerceAtLeast(64 * 1024) else 256 * 1024
 
+            if (inputMime == MediaFormat.MIMETYPE_AUDIO_RAW) {
+                transcodeRawPcmToAac(extractor, output, sampleRate, channels, maxDurationUs, bitrate, gain, maxInput)
+                return
+            }
+
             val outputFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, channels).apply {
                 setInteger(MediaFormat.KEY_AAC_PROFILE, android.media.MediaCodecInfo.CodecProfileLevel.AACObjectLC)
                 setInteger(MediaFormat.KEY_BIT_RATE, bitrate.coerceIn(64_000, 320_000))
@@ -180,6 +185,101 @@ object NativeAudioTranscoder {
             try { if (muxerStarted) muxer?.stop() } catch (_: Exception) {}
             try { muxer?.release() } catch (_: Exception) {}
             extractor.release()
+        }
+    }
+    /** Encode already-decoded PCM tracks (for example WAV) directly to AAC. */
+    private fun transcodeRawPcmToAac(
+        extractor: MediaExtractor,
+        output: File,
+        sampleRate: Int,
+        channels: Int,
+        maxDurationUs: Long,
+        bitrate: Int,
+        gain: Float,
+        maxInputSize: Int
+    ) {
+        val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, channels).apply {
+            setInteger(MediaFormat.KEY_AAC_PROFILE, android.media.MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+            setInteger(MediaFormat.KEY_BIT_RATE, bitrate.coerceIn(64_000, 320_000))
+            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, maxInputSize)
+        }
+        val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+        var muxer: MediaMuxer? = null
+        var muxerStarted = false
+        var trackIndex = -1
+        val info = MediaCodec.BufferInfo()
+        var inputDone = false
+        var outputDone = false
+        try {
+            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            encoder.start()
+            muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            while (!outputDone) {
+                if (!inputDone) {
+                    val inputIndex = encoder.dequeueInputBuffer(10_000L)
+                    if (inputIndex >= 0) {
+                        val input = encoder.getInputBuffer(inputIndex) ?: error("Input PCM AAC tidak tersedia")
+                        input.clear()
+                        val sampleTime = extractor.sampleTime
+                        if (sampleTime < 0L || sampleTime >= maxDurationUs) {
+                            encoder.queueInputBuffer(inputIndex, 0, 0, maxDurationUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputDone = true
+                        } else {
+                            val size = extractor.readSampleData(input, 0)
+                            if (size < 0) {
+                                encoder.queueInputBuffer(inputIndex, 0, 0, sampleTime, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                inputDone = true
+                            } else {
+                                if (gain != 1f) {
+                                    input.position(0)
+                                    input.limit(size)
+                                    val pcmBytes = ByteArray(size)
+                                    input.get(pcmBytes)
+                                    val samples = ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN)
+                                    while (samples.remaining() >= 2) {
+                                        val samplePosition = samples.position()
+                                        val sample = samples.short.toInt()
+                                        val adjusted = (sample * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                                        samples.putShort(samplePosition, adjusted.toShort())
+                                    }
+                                    input.clear()
+                                    input.put(pcmBytes)
+                                }
+                                encoder.queueInputBuffer(inputIndex, 0, size, sampleTime, 0)
+                                extractor.advance()
+                            }
+                        }
+                    }
+                }
+                val outputIndex = encoder.dequeueOutputBuffer(info, 10_000L)
+                when {
+                    outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        trackIndex = muxer.addTrack(encoder.outputFormat)
+                        muxer.start()
+                        muxerStarted = true
+                    }
+                    outputIndex >= 0 -> {
+                        val encoded = encoder.getOutputBuffer(outputIndex)
+                        if (info.size > 0 && encoded != null && (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                            check(muxerStarted) { "Format AAC belum siap" }
+                            encoded.position(info.offset)
+                            encoded.limit(info.offset + info.size)
+                            muxer.writeSampleData(trackIndex, encoded, info)
+                        }
+                        outputDone = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+                        encoder.releaseOutputBuffer(outputIndex, false)
+                    }
+                }
+            }
+            check(muxerStarted) { "Audio PCM tidak berhasil dikonversi ke AAC" }
+        } catch (error: Throwable) {
+            output.delete()
+            throw error
+        } finally {
+            try { encoder.stop() } catch (_: Exception) {}
+            encoder.release()
+            try { if (muxerStarted) muxer?.stop() } catch (_: Exception) {}
+            muxer?.release()
         }
     }
 }
