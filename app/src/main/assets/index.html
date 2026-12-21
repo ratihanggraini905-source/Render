@@ -470,10 +470,10 @@
       <div class="dark-card rounded-xl p-2.5 space-y-2 text-[10px]">
         <div class="flex items-center justify-between"><span class="font-semibold text-white">Overlay Visualizer • 4 Elemen</span><button id="btnClearVizOverlay" type="button" class="dark-btn px-2 py-1 rounded-lg text-[9px] text-[#fbe89e]">Nonaktif</button></div>
         <div class="grid grid-cols-5 gap-1.5" id="vizOverlayGrid">
-          <button type="button" class="viz-overlay-pick dark-btn py-2 rounded-lg text-[10px] font-semibold" data-overlay="1" aria-pressed="false">01</button>
-          <button type="button" class="viz-overlay-pick dark-btn py-2 rounded-lg text-[10px] font-semibold" data-overlay="2" aria-pressed="false">02</button>
-          <button type="button" class="viz-overlay-pick dark-btn py-2 rounded-lg text-[10px] font-semibold" data-overlay="3" aria-pressed="false">03</button>
-          <button type="button" class="viz-overlay-pick dark-btn py-2 rounded-lg text-[10px] font-semibold" data-overlay="4" aria-pressed="false">04</button>
+          <button type="button" class="viz-overlay-pick dark-btn rounded-lg p-1.5 flex flex-col items-center gap-1" data-overlay="1" aria-label="Overlay visualizer radial spectrum" aria-pressed="false"><svg viewBox="0 0 64 42" class="w-full h-9" aria-hidden="true"><defs><linearGradient id="ovRing" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#22d3ee"/><stop offset=".5" stop-color="#a855f7"/><stop offset="1" stop-color="#f59e0b"/></linearGradient></defs><circle cx="32" cy="21" r="11" fill="none" stroke="url(#ovRing)" stroke-width="3"/><g stroke="url(#ovRing)" stroke-width="2.2" stroke-linecap="round"><path d="M32 2v6M32 34v6M13 21h6M45 21h6M18.5 7.5l4.2 4.2M41.3 30.3l4.2 4.2M45.5 7.5l-4.2 4.2M22.7 30.3l-4.2 4.2"/></g></svg><span class="text-[9px]">Radial</span></button>
+          <button type="button" class="viz-overlay-pick dark-btn rounded-lg p-1.5 flex flex-col items-center gap-1" data-overlay="2" aria-label="Overlay visualizer RGB bars" aria-pressed="false"><svg viewBox="0 0 64 42" class="w-full h-9" aria-hidden="true"><defs><linearGradient id="ovBars" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#38bdf8"/><stop offset=".5" stop-color="#a3e635"/><stop offset="1" stop-color="#f472b6"/></linearGradient></defs><g fill="url(#ovBars)"><rect x="5" y="22" width="5" height="15" rx="2"/><rect x="13" y="13" width="5" height="24" rx="2"/><rect x="21" y="5" width="5" height="32" rx="2"/><rect x="29" y="16" width="5" height="21" rx="2"/><rect x="37" y="8" width="5" height="29" rx="2"/><rect x="45" y="18" width="5" height="19" rx="2"/><rect x="53" y="24" width="5" height="13" rx="2"/></g></svg><span class="text-[9px]">RGB Bars</span></button>
+          <button type="button" class="viz-overlay-pick dark-btn rounded-lg p-1.5 flex flex-col items-center gap-1" data-overlay="3" aria-label="Overlay visualizer LED grid" aria-pressed="false"><svg viewBox="0 0 64 42" class="w-full h-9" aria-hidden="true"><g fill="#38bdf8"><rect x="6" y="5" width="7" height="6" rx="1"/><rect x="17" y="5" width="7" height="6" rx="1"/><rect x="28" y="5" width="7" height="6" rx="1"/><rect x="39" y="5" width="7" height="6" rx="1"/><rect x="50" y="5" width="7" height="6" rx="1"/><rect x="6" y="16" width="7" height="6" rx="1"/><rect x="17" y="16" width="7" height="6" rx="1"/><rect x="28" y="16" width="7" height="6" rx="1"/><rect x="39" y="16" width="7" height="6" rx="1"/><rect x="50" y="16" width="7" height="6" rx="1"/><rect x="6" y="27" width="7" height="6" rx="1"/><rect x="17" y="27" width="7" height="6" rx="1"/><rect x="28" y="27" width="7" height="6" rx="1"/><rect x="39" y="27" width="7" height="6" rx="1"/><rect x="50" y="27" width="7" height="6" rx="1"/></g></svg><span class="text-[9px]">LED Grid</span></button>
+          <button type="button" class="viz-overlay-pick dark-btn rounded-lg p-1.5 flex flex-col items-center gap-1" data-overlay="4" aria-label="Overlay visualizer purple dot matrix" aria-pressed="false"><svg viewBox="0 0 64 42" class="w-full h-9" aria-hidden="true"><g fill="#c084fc"><circle cx="9" cy="8" r="2.3"/><circle cx="20" cy="8" r="2.3"/><circle cx="31" cy="8" r="2.3"/><circle cx="42" cy="8" r="2.3"/><circle cx="53" cy="8" r="2.3"/><circle cx="9" cy="19" r="2.3"/><circle cx="20" cy="19" r="2.3"/><circle cx="31" cy="19" r="2.3"/><circle cx="42" cy="19" r="2.3"/><circle cx="53" cy="19" r="2.3"/><circle cx="9" cy="30" r="2.3"/><circle cx="20" cy="30" r="2.3"/><circle cx="31" cy="30" r="2.3"/><circle cx="42" cy="30" r="2.3"/><circle cx="53" cy="30" r="2.3"/></g></svg><span class="text-[9px]">Dot Matrix</span></button>
         </div>
         <div class="text-[9px] text-muted-gold">Pilih satu elemen untuk ditumpuk di atas visualizer utama. Posisi dan skala mengikuti kontrol visualizer.</div>
       </div>
@@ -1520,12 +1520,25 @@
       drawFrame();
     };
 
+    function presetIconMarkup(index) {
+      const hue = (index * 47 + 185) % 360;
+      const color = `hsl(${hue},95%,62%)`;
+      const mode = index % 8;
+      if (mode === 1) return `<svg class="w-full h-full" viewBox="0 0 48 30" aria-hidden="true"><circle cx="24" cy="15" r="8" fill="none" stroke="${color}" stroke-width="3"/><circle cx="24" cy="15" r="13" fill="none" stroke="${color}" stroke-width="1.5" stroke-dasharray="2 3"/></svg>`;
+      if (mode === 2 || mode === 6) return `<svg class="w-full h-full" viewBox="0 0 48 30" aria-hidden="true"><path d="M1 15 Q7 2 13 15 T25 15 T37 15 T49 15" fill="none" stroke="${color}" stroke-width="2.8" stroke-linecap="round"/><path d="M1 22 Q7 10 13 22 T25 22 T37 22 T49 22" fill="none" stroke="hsl(${(hue+75)%360},95%,65%)" stroke-width="1.7"/></svg>`;
+      if (mode === 3 || mode === 7) return `<svg class="w-full h-full" viewBox="0 0 48 30" aria-hidden="true"><g fill="${color}">${Array.from({length:24},(_,n)=>{const x=4+(n%8)*5.7,y=4+Math.floor(n/8)*8;return `<rect x="${x}" y="${y}" width="3.2" height="${3+((n*7+index)%4)}" rx="1"/>`;}).join('')}</g></svg>`;
+      if (mode === 4) return `<svg class="w-full h-full" viewBox="0 0 48 30" aria-hidden="true"><g stroke="${color}" stroke-width="1.8" stroke-linecap="round">${Array.from({length:18},(_,n)=>{const a=n*Math.PI/9,cx=24,cy=15;return `<path d="M${cx+Math.cos(a)*5} ${cy+Math.sin(a)*5} L${cx+Math.cos(a)*13} ${cy+Math.sin(a)*13}"/>`;}).join('')}</g></svg>`;
+      if (mode === 5) return `<svg class="w-full h-full" viewBox="0 0 48 30" aria-hidden="true"><path d="M24 2 L44 15 L24 28 L4 15 Z" fill="none" stroke="${color}" stroke-width="2.4"/><path d="M24 7 L36 15 L24 23 L12 15 Z" fill="none" stroke="hsl(${(hue+100)%360},95%,65%)" stroke-width="1.5"/></svg>`;
+      const heights=Array.from({length:12},(_,n)=>Math.max(3,5+((n*13+index*7)%18)));
+      return `<svg class="w-full h-full" viewBox="0 0 48 30" aria-hidden="true"><g fill="${color}">${heights.map((h,n)=>`<rect x="${2+n*3.8}" y="${27-h}" width="2.6" height="${h}" rx="1"/>`).join('')}</g></svg>`;
+    }
+
     function renderPresetGrid() {
       const grid = document.getElementById('presetGrid');
       let html = '';
       for (let i = 0; i < 40; i++) {
         const active = state.viz.preset === i;
-        html += `<button onclick="applyPreset(${i})" class="${active ? 'gold-btn' : 'dark-btn'} py-1.5 rounded-lg text-[10px] font-mono">P${i + 1}</button>`;
+        html += `<button type="button" onclick="applyPreset(${i})" aria-label="RGB Visualizer preset ${i + 1}" title="RGB Visualizer preset ${i + 1}" class="${active ? 'gold-btn' : 'dark-btn'} rounded-lg p-1 flex flex-col items-center gap-0.5 text-[9px] font-mono"><span class="w-full h-8">${presetIconMarkup(i)}</span><span>P${i + 1}</span></button>`;
       }
       grid.innerHTML = html;
       const presetModes = ['bars','mirror','line','dualwave','bottom','circle','circlewave','radial','eqled','particles','ring','geometric','starburst','matrix','helix','tunnel','diamond','arc','ribbon','radar','hourglass','peaks','dotswave','crossburst','spiral','orbit','oscilloscope','petals','wavefield','circularDots','staircase','comet','equalizer3d','trianglePulse','radialClock','sunrise','helixOrbit','pulseGrid','ripple','fan'];
