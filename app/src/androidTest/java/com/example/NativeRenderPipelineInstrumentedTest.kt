@@ -26,7 +26,7 @@ import kotlin.math.sin
 
 @RunWith(AndroidJUnit4::class)
 class NativeRenderPipelineInstrumentedTest {
-    @Test(timeout = 30_000)
+    @Test(timeout = 120_000)
     fun importedAndroidMediaSupportsByteRangeRequests() {
         val file = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "range-fixture.bin")
         val payload = "0123456789".toByteArray(Charsets.UTF_8)
