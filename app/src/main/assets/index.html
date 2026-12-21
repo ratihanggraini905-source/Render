@@ -642,7 +642,7 @@
           <div id="renderBar" class="h-full bg-gradient-to-r from-[#d4af37] to-[#fbe89e] w-0 transition-all"></div>
         </div>
         <div class="flex items-center justify-between text-[9px]">
-          <span id="renderStatus" class="text-muted-gold font-mono">Siap merender MP4...</span>
+          <span id="renderStatus" class="text-muted-gold font-mono">Ekspor MP4 belum tersedia.</span>
           <span id="renderPctVal" class="font-mono font-bold text-[#fbe89e]">0%</span>
         </div>
       </div>
@@ -721,6 +721,56 @@
         peakEnv: 0.35
       }
     };
+    // Real editor history: snapshots contain editable project state, not media bytes.
+    const undoStack = [];
+    const redoStack = [];
+    const mediaRegistry = new Map();
+    function captureEditorState() {
+      return JSON.stringify({
+        aspect: state.aspect,
+        duration: state.duration,
+        layers: state.layers,
+        mediaIds: state.mediaLibrary.map(item => item.id),
+        viz: { ...state.viz, barValues: [], barPeaks: [] }
+      });
+    }
+    function pushHistory() {
+      const snapshot = captureEditorState();
+      if (undoStack[undoStack.length - 1] !== snapshot) {
+        undoStack.push(snapshot);
+        if (undoStack.length > 60) undoStack.shift();
+      }
+      redoStack.length = 0;
+    }
+    function restoreEditorState(snapshot) {
+      const saved = JSON.parse(snapshot);
+      state.aspect = saved.aspect || state.aspect;
+      state.duration = saved.duration || state.duration;
+      state.layers = Array.isArray(saved.layers) ? saved.layers : [];
+      if (Array.isArray(saved.mediaIds)) state.mediaLibrary = saved.mediaIds.map(id => mediaRegistry.get(id)).filter(Boolean);
+      renderMediaList();
+      if (saved.viz) Object.assign(state.viz, saved.viz);
+      document.getElementById('aspectSelect').value = state.aspect;
+      document.getElementById('durationInput').value = state.duration;
+      document.getElementById('timelineScrubber').max = state.duration;
+      renderLayerList();
+      renderPresetGrid();
+      updateVizButton();
+      drawFrame();
+    }
+    function undoEditor() {
+      if (!undoStack.length) { showToast('Tidak ada perubahan untuk dibatalkan'); return; }
+      redoStack.push(captureEditorState());
+      restoreEditorState(undoStack.pop());
+      showToast('Undo berhasil');
+    }
+    function redoEditor() {
+      if (!redoStack.length) { showToast('Tidak ada perubahan untuk diulang'); return; }
+      undoStack.push(captureEditorState());
+      restoreEditorState(redoStack.pop());
+      showToast('Redo berhasil');
+    }
+
 
     let idCounter = 1;
     const nextId = (prefix) => `${prefix}_${idCounter++}`;
@@ -757,11 +807,13 @@
       try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
 
       if (vizGesture.pointers.size === 1) {
+        pushHistory();
         vizGesture.startX = pt.x;
         vizGesture.startY = pt.y;
         vizGesture.origX = state.viz.x ?? 50;
         vizGesture.origY = state.viz.y ?? 55;
       } else if (vizGesture.pointers.size === 2) {
+        pushHistory();
         const pts = Array.from(vizGesture.pointers.values());
         vizGesture.startDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
         vizGesture.startAngle = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
@@ -824,26 +876,39 @@
       if (type === 'image') {
         const img = new Image();
         img.onload = () => drawFrame();
+        img.onerror = () => showToast('Gagal membaca gambar. Periksa izin akses file.');
         img.src = dataUrl;
         const item = { id: id || nextId('img'), type: 'image', name: name || 'Image', url: dataUrl, el: img, duration: duration || 5 };
         state.mediaLibrary.push(item);
+        mediaRegistry.set(item.id, item);
         window.useMediaItem(item.id);
       } else if (type === 'video') {
         const v = document.createElement('video');
         v.src = dataUrl;
         v.muted = true;
         v.playsInline = true;
-        v.preload = 'auto';
+        v.preload = 'metadata';
+        v.onerror = () => showToast('Gagal membaca video. Format mungkin tidak didukung perangkat.');
         const item = { id: id || nextId('vid'), type: 'video', name: name || 'Video', url: dataUrl, el: v, duration: duration || 10 };
         state.mediaLibrary.push(item);
+        mediaRegistry.set(item.id, item);
+        v.onloadedmetadata = () => {
+          if (Number.isFinite(v.duration) && v.duration > 0) {
+            item.duration = Math.ceil(v.duration);
+            const layer = state.layers.find(x => x.mediaId === item.id);
+            if (layer) { layer.duration = item.duration; renderLayerList(); }
+          }
+        };
         v.onloadeddata = () => { try { if (v.currentTime === 0) v.currentTime = 0.01; } catch (e) {} drawFrame(); };
         window.useMediaItem(item.id);
       } else if (type === 'audio') {
         const a = new Audio();
         a.src = dataUrl;
         a.preload = 'metadata';
+        a.onerror = () => showToast('Gagal membaca audio. Format mungkin tidak didukung perangkat.');
         const item = { id: id || nextId('aud'), type: 'audio', name: name || 'Audio', url: dataUrl, el: a, duration: duration || 0 };
         state.mediaLibrary.push(item);
+        mediaRegistry.set(item.id, item);
         a.onloadedmetadata = () => {
           if (isFinite(a.duration) && a.duration > 0) {
             item.duration = Math.ceil(a.duration);
@@ -881,6 +946,7 @@
       ctx: null,
       analyser: null,
       gain: null,
+      recordDestination: null,
       source: null,
       sourceMap: new WeakMap(),
       micStream: null,
@@ -897,6 +963,8 @@
           this.gain.gain.value = parseFloat(document.getElementById('audioVolume').value || '1');
           this.analyser.connect(this.gain);
           this.gain.connect(this.ctx.destination);
+          this.recordDestination = this.ctx.createMediaStreamDestination();
+          this.gain.connect(this.recordDestination);
           this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
         }
         if (this.analyser) this.analyser.smoothingTimeConstant = state.viz.smooth;
@@ -1060,6 +1128,9 @@
         if (t < layer.startTime || t >= layer.startTime + layer.duration) continue;
 
         targetCtx.save();
+        targetCtx.globalAlpha = Math.max(0, Math.min(1, Number(layer.opacity ?? 1)));
+        targetCtx.shadowColor = layer.shadowBlur > 0 ? (layer.color || '#000000') : 'transparent';
+        targetCtx.shadowBlur = Math.max(0, Number(layer.shadowBlur) || 0);
         const px = (cw * (layer.x ?? 50)) / 100;
         const py = (ch * (layer.y ?? 20)) / 100;
         targetCtx.translate(px, py);
@@ -1126,6 +1197,7 @@
         return;
       }
       const newLayer = { id: nextId('lyr'), mediaId: item.id, type: item.type, name: item.name, visible: true, startTime: 0, duration: 10 };
+      pushHistory();
       state.layers.push(newLayer);
       state.selectedLayerId = newLayer.id;
       renderLayerList();
@@ -1134,6 +1206,7 @@
     };
 
     window.removeMediaItem = (id) => {
+      pushHistory();
       state.mediaLibrary = state.mediaLibrary.filter(m => m.id !== id);
       state.layers = state.layers.filter(l => l.mediaId !== id);
       renderMediaList();
@@ -1160,9 +1233,10 @@
 
     window.toggleLayerVis = (id) => {
       const l = state.layers.find(x => x.id === id);
-      if (l) { l.visible = !l.visible; renderLayerList(); drawFrame(); }
+      if (l) { pushHistory(); l.visible = !l.visible; renderLayerList(); drawFrame(); }
     };
     window.deleteLayer = (id) => {
+      pushHistory();
       state.layers = state.layers.filter(l => l.id !== id);
       renderLayerList();
       drawFrame();
@@ -1177,6 +1251,7 @@
       }
       grid.innerHTML = html;
       window.applyPreset = (i) => {
+        pushHistory();
         state.viz.enabled = true;
         state.viz.preset = i;
         updateVizButton();
@@ -1230,6 +1305,7 @@
       });
 
       document.getElementById('aspectSelect').addEventListener('change', (e) => {
+        pushHistory();
         state.aspect = e.target.value;
         resizeCanvas();
       });
@@ -1259,8 +1335,8 @@
         if (state.audioEl) state.audioEl.pause();
       });
 
-      document.getElementById('btnUndo').addEventListener('click', () => showToast('Undo action'));
-      document.getElementById('btnRedo').addEventListener('click', () => showToast('Redo action'));
+      document.getElementById('btnUndo').addEventListener('click', undoEditor);
+      document.getElementById('btnRedo').addEventListener('click', redoEditor);
 
       document.getElementById('audioVolume').addEventListener('input', (e) => {
         const v = parseFloat(e.target.value);
@@ -1270,17 +1346,22 @@
 
       document.getElementById('btnToggleMic').addEventListener('click', () => audioEngine.toggleMic());
       document.getElementById('btnToggleViz').addEventListener('click', () => {
+        pushHistory();
         state.viz.enabled = !state.viz.enabled;
         updateVizButton();
         drawFrame();
       });
 
-      document.getElementById('vizMode').addEventListener('change', (e) => { state.viz.enabled = true; state.viz.mode = e.target.value; updateVizButton(); drawFrame(); });
-      document.getElementById('vizColorMode').addEventListener('change', (e) => { state.viz.enabled = true; state.viz.colorMode = e.target.value; updateVizButton(); drawFrame(); });
+      document.getElementById('vizMode').addEventListener('change', (e) => { pushHistory(); state.viz.enabled = true; state.viz.mode = e.target.value; updateVizButton(); drawFrame(); });
+      document.getElementById('vizColorMode').addEventListener('change', (e) => { pushHistory(); state.viz.enabled = true; state.viz.colorMode = e.target.value; updateVizButton(); drawFrame(); });
+      document.getElementById('vizCustomColor').addEventListener('pointerdown', pushHistory);
       document.getElementById('vizCustomColor').addEventListener('input', (e) => { state.viz.enabled = true; state.viz.customColor = e.target.value; updateVizButton(); drawFrame(); });
 
       const bindR = (id, key, labelId, suffix = '') => {
-        document.getElementById(id).addEventListener('input', (e) => {
+        const control = document.getElementById(id);
+        control.addEventListener('pointerdown', pushHistory);
+        control.addEventListener('keydown', pushHistory);
+        control.addEventListener('input', (e) => {
           state.viz.enabled = true;
           state.viz[key] = parseFloat(e.target.value);
           document.getElementById(labelId).textContent = `${e.target.value}${suffix}`;
@@ -1298,6 +1379,7 @@
         drawFrame();
       });
       document.getElementById('btnVizBarsMinus').addEventListener('click', () => {
+        pushHistory();
         state.viz.bars = Math.max(8, state.viz.bars - 4);
         document.getElementById('vizBars').value = state.viz.bars;
         document.getElementById('vizBarsVal').textContent = state.viz.bars;
@@ -1305,6 +1387,7 @@
         drawFrame();
       });
       document.getElementById('btnVizBarsPlus').addEventListener('click', () => {
+        pushHistory();
         state.viz.bars = Math.min(192, state.viz.bars + 4);
         document.getElementById('vizBars').value = state.viz.bars;
         document.getElementById('vizBarsVal').textContent = state.viz.bars;
@@ -1316,7 +1399,12 @@
       bindR('vizY', 'y', 'vizYVal', '%');
 
       document.getElementById('btnResetVizTransform').addEventListener('click', () => {
+        pushHistory();
         state.viz.x = 50; state.viz.y = 55; state.viz.scale = 1.0; state.viz.rotation = 0;
+        document.getElementById('vizScale').value = '1';
+        document.getElementById('vizScaleVal').textContent = '1';
+        document.getElementById('vizY').value = '55';
+        document.getElementById('vizYVal').textContent = '55%';
         drawFrame();
         showToast('Transformasi visualizer direset');
       });
@@ -1324,6 +1412,7 @@
       document.getElementById('btnAddText').addEventListener('click', () => {
         const txt = document.getElementById('textInput').value.trim();
         if (!txt) { showToast('Ketik teks terlebih dahulu'); return; }
+        pushHistory();
         state.layers.push({
           id: nextId('txt'),
           type: 'text',
@@ -1352,7 +1441,10 @@
 
       document.getElementById('timelineScrubber').addEventListener('input', (e) => {
         state.currentTime = parseFloat(e.target.value) || 0;
-        if (state.audioEl) state.audioEl.currentTime = state.currentTime;
+        if (state.audioEl && Number.isFinite(state.audioEl.duration)) state.audioEl.currentTime = Math.min(state.currentTime, Math.max(0, state.audioEl.duration - 0.05));
+        state.mediaLibrary.filter(item => item.type === 'video' && item.el).forEach(item => {
+          if (Number.isFinite(item.el.duration)) item.el.currentTime = Math.min(state.currentTime, Math.max(0, item.el.duration - 0.05));
+        });
         document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(state.duration)}`;
         document.getElementById('timeDisplay').textContent = fmtTime(state.currentTime);
         drawFrame();
@@ -1360,6 +1452,7 @@
 
       document.getElementById('btnApplyDuration').addEventListener('click', () => {
         const d = Math.max(1, parseInt(document.getElementById('durationInput').value, 10) || 30);
+        if (d !== state.duration) pushHistory();
         state.duration = d;
         document.getElementById('timelineScrubber').max = d;
         document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(state.duration)}`;
@@ -1392,21 +1485,20 @@
       document.getElementById('btnStartRender').addEventListener('click', () => {
         state.renderCancelled = false;
         document.getElementById('postRenderActions').classList.add('hidden');
-        if (window.Android && typeof window.Android.startNativeRender === 'function') {
-          const fps = document.getElementById('renderFps').value;
-          const bitrate = document.getElementById('renderBitrateSlider').value;
-          window.Android.startNativeRender(state.duration || 30, parseInt(fps), parseFloat(bitrate));
-        } else {
-          startWebRender();
-        }
+        startWebRender();
       });
 
       document.getElementById('btnCancelRender').addEventListener('click', () => {
         state.renderCancelled = true;
+        state.isPlaying = false;
+        if (state.audioEl) state.audioEl.pause();
+        if (window.__activeRenderRecorder && window.__activeRenderRecorder.state !== 'inactive') {
+          try { window.__activeRenderRecorder.stop(); } catch (err) {}
+        }
         document.getElementById('renderBar').style.width = '0%';
-        document.getElementById('renderStatus').textContent = 'Render dibatalkan.';
+        document.getElementById('renderStatus').textContent = 'Membatalkan ekspor...';
         document.getElementById('renderPctVal').textContent = '0%';
-        showToast('Render dibatalkan');
+        showToast('Pembatalan ekspor diminta');
       });
     }
 
@@ -1422,19 +1514,129 @@
       }
     };
 
-    function startWebRender() {
-      let p = 0;
-      document.getElementById('renderStatus').textContent = 'Merender video (H.264 / AAC)...';
-      const interval = setInterval(() => {
-        if (state.renderCancelled) { clearInterval(interval); return; }
-        p += 5;
-        if (p <= 100) {
-          window.updateRenderProgress(p, `Merender proses ${p}%...`);
-        } else {
-          clearInterval(interval);
-          showToast('Render Selesai!');
+    async function startWebRender() {
+      const status = document.getElementById('renderStatus');
+      const bar = document.getElementById('renderBar');
+      const pct = document.getElementById('renderPctVal');
+      const post = document.getElementById('postRenderActions');
+      post.classList.add('hidden');
+      if (state.isRendering) { showToast('Ekspor sedang berjalan'); return; }
+      if (!window.MediaRecorder || !canvas.captureStream) {
+        status.textContent = 'Ekspor MP4 tidak didukung WebView ini. Tidak ada file dibuat.';
+        showToast('Perangkat tidak mendukung perekaman MP4.');
+        return;
+      }
+      const mimeCandidates = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4'];
+      const mimeType = mimeCandidates.find(type => MediaRecorder.isTypeSupported(type));
+      if (!mimeType) {
+        status.textContent = 'Encoder MP4 H.264/AAC tidak tersedia pada WebView perangkat ini. Tidak ada file dibuat.';
+        showToast('Codec MP4 H.264/AAC tidak didukung perangkat.');
+        return;
+      }
+      const duration = Math.max(1, Math.min(600, Number(state.duration) || 30));
+      const fps = Math.max(12, Math.min(60, parseInt(document.getElementById('renderFps').value, 10) || 30));
+      const bitrateMbps = Math.max(1, Math.min(20, parseFloat(document.getElementById('renderBitrateSlider').value) || 8));
+      const canvasStream = canvas.captureStream(fps);
+      let stream = canvasStream;
+      let recorder;
+      let chunks = [];
+      let audioStarted = false;
+      try {
+        audioEngine.ensure();
+        if (audioEngine.ctx && audioEngine.ctx.state === 'suspended') await audioEngine.ctx.resume();
+        if (audioEngine.recordDestination && (state.audioEl || audioEngine.micStream)) {
+          audioEngine.recordDestination.stream.getAudioTracks().forEach(track => canvasStream.addTrack(track));
         }
-      }, 150);
+        recorder = new MediaRecorder(stream, {
+          mimeType,
+          videoBitsPerSecond: Math.round(bitrateMbps * 1000000),
+          audioBitsPerSecond: 192000
+        });
+      } catch (err) {
+        canvasStream.getTracks().forEach(track => track.stop());
+        status.textContent = 'Gagal menyiapkan encoder MP4: ' + (err.message || err);
+        showToast('Encoder MP4 gagal disiapkan.');
+        return;
+      }
+      state.isRendering = true;
+      state.renderCancelled = false;
+      window.__activeRenderRecorder = recorder;
+      state.isPlaying = true;
+      state.currentTime = 0;
+      state.lastFrameTime = 0;
+      if (state.audioEl) {
+        try { state.audioEl.pause(); state.audioEl.currentTime = 0; await state.audioEl.play(); audioStarted = true; }
+        catch (err) { state.isPlaying = false; state.isRendering = false; canvasStream.getTracks().forEach(track => track.stop()); status.textContent = 'Audio gagal dimulai: ' + (err.message || err); return; }
+      }
+      bar.style.width = '0%'; pct.textContent = '0%';
+      status.textContent = 'Merekam frame Canvas dan audio ke MP4...';
+      const startedAt = performance.now();
+      let stopTimer = null;
+      const finish = async () => {
+        if (stopTimer) clearInterval(stopTimer);
+        state.isPlaying = false;
+        state.isRendering = false;
+        if (state.audioEl && audioStarted) state.audioEl.pause();
+        canvasStream.getTracks().forEach(track => track.stop());
+        if (state.renderCancelled) { status.textContent = 'Ekspor dibatalkan.'; chunks = []; return; }
+        const blob = new Blob(chunks, { type: 'video/mp4' });
+        chunks = [];
+        if (!blob.size || blob.type !== 'video/mp4') {
+          status.textContent = 'Encoder tidak menghasilkan MP4 valid. Tidak ada file disimpan.';
+          showToast('Hasil encoder bukan MP4 valid.');
+          return;
+        }
+        if (blob.size > 90 * 1024 * 1024) {
+          status.textContent = 'Ukuran hasil melebihi batas transfer aman 90 MB. Turunkan bitrate atau durasi.';
+          showToast('File terlalu besar untuk dikirim ke Android.');
+          return;
+        }
+        status.textContent = 'Menyiapkan file MP4 untuk Galeri...';
+        try {
+          const dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onerror = () => reject(new Error('Gagal membaca hasil MP4'));
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.readAsDataURL(blob);
+          });
+          const base64 = dataUrl.substring(dataUrl.indexOf(',') + 1);
+          const fileName = (document.getElementById('renderFileName').value || 'fast-render-studio').replace(/[^a-z0-9_-]/gi, '_');
+          if (window.Android && typeof window.Android.saveRenderedVideo === 'function') {
+            window.Android.saveRenderedVideo(base64, fileName);
+            status.textContent = 'MP4 dikirim ke Android untuk disimpan. Periksa folder Movies/FastRenderStudio.';
+            pct.textContent = '100%'; bar.style.width = '100%';
+          } else {
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url; link.download = fileName + '.mp4'; link.click();
+            setTimeout(() => URL.revokeObjectURL(url), 30000);
+            status.textContent = 'Unduhan MP4 dimulai.';
+            pct.textContent = '100%'; bar.style.width = '100%';
+          }
+        } catch (err) {
+          status.textContent = 'Gagal menyimpan MP4: ' + (err.message || err);
+        }
+      };
+      recorder.ondataavailable = event => { if (event.data && event.data.size) chunks.push(event.data); };
+      recorder.onerror = event => {
+        state.isRendering = false; state.isPlaying = false;
+        status.textContent = 'Perekaman gagal: ' + (event.error?.message || 'kesalahan MediaRecorder');
+        canvasStream.getTracks().forEach(track => track.stop());
+      };
+      recorder.onstop = () => {
+        window.__activeRenderRecorder = null;
+        finish();
+      };
+      recorder.start(1000);
+      stopTimer = setInterval(() => {
+        const elapsed = (performance.now() - startedAt) / 1000;
+        const progress = Math.min(99, Math.floor(elapsed / duration * 100));
+        bar.style.width = progress + '%'; pct.textContent = progress + '%';
+        if (elapsed >= duration) {
+          clearInterval(stopTimer); stopTimer = null;
+          if (recorder.state !== 'inactive') recorder.stop();
+        }
+      }, 250);
     }
 
     function loop(now) {
