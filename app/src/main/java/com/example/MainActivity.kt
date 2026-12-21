@@ -32,11 +32,13 @@ import androidx.core.content.ContextCompat
 import androidx.webkit.WebViewAssetLoader
 import com.example.ui.theme.MyApplicationTheme
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 class MainActivity : ComponentActivity() {
 
     private var webViewRef: WebView? = null
     private var pendingPickType: String = "video"
+    private val importedMediaUris = ConcurrentHashMap<String, Uri>()
     private var pendingWebPermissionRequest: PermissionRequest? = null
 
     private val pickMediaLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -119,15 +121,18 @@ class MainActivity : ComponentActivity() {
         }
 
         // Pass the granted content URI directly to WebView; never expand large media into Base64.
-        val contentUri = uri.toString()
+        // Serve SAF content through the appassets origin. This avoids WebView content://
+        // access inconsistencies while keeping large media out of JavaScript/Base64 memory.
         val id = "native_${UUID.randomUUID().toString().substring(0, 8)}"
+        importedMediaUris[id] = uri
+        val mediaUrl = "https://appassets.androidplatform.net/media/$id"
         val safeId = org.json.JSONObject.quote(id)
         val safeType = org.json.JSONObject.quote(type)
         val safeName = org.json.JSONObject.quote(fileName)
-        val safeUri = org.json.JSONObject.quote(contentUri)
+        val safeUrl = org.json.JSONObject.quote(mediaUrl)
         webViewRef?.post {
             webViewRef?.evaluateJavascript(
-                "window.addMediaFromAndroid($safeId, $safeType, $safeName, $safeUri, 0);",
+                "if (typeof window.addMediaFromAndroid === 'function') { window.addMediaFromAndroid($safeId, $safeType, $safeName, $safeUrl, 0); } else { Android.showToast('Editor belum siap. Coba pilih file sekali lagi.'); }",
                 null
             )
         }
@@ -242,6 +247,22 @@ fun WebViewEditorScreen(
     val assetLoader = remember(context) {
         WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
+            .addPathHandler("/media/") { path ->
+                val uri = (context as? MainActivity)?.let { activity ->
+                    activity.javaClass.getDeclaredField("importedMediaUris").let { field ->
+                        field.isAccessible = true
+                        @Suppress("UNCHECKED_CAST")
+                        (field.get(activity) as ConcurrentHashMap<String, Uri>)[path]
+                    }
+                } ?: return@addPathHandler null
+                val stream = try { context.contentResolver.openInputStream(uri) } catch (_: Exception) { null }
+                    ?: return@addPathHandler null
+                val mime = context.contentResolver.getType(uri) ?: when {
+                    path.startsWith("native_") -> "application/octet-stream"
+                    else -> "application/octet-stream"
+                }
+                android.webkit.WebResourceResponse(mime, null, stream)
+            }
             .build()
     }
     AndroidView(
