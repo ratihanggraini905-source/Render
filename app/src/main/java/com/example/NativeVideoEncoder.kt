@@ -151,7 +151,8 @@ class NativeVideoEncoder(
                 }
                 outputIndex >= 0 -> {
                     val encoded = encoder.getOutputBuffer(outputIndex)
-                    if (bufferInfo.size > 0 && encoded != null) {
+                    if (bufferInfo.size > 0 && encoded != null &&
+                        (bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
                         check(muxerStarted) { "Data encoder datang sebelum format MP4 siap" }
                         encoded.position(bufferInfo.offset)
                         encoded.limit(bufferInfo.offset + bufferInfo.size)
