@@ -7,7 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Read-only capability probe for the next native offline-render pipeline.
+ * Read-only capability probe for the active native offline-render pipeline.
  * This does not start an encoder or claim that native rendering is implemented.
  */
 object NativeEncoderCapabilities {
@@ -68,7 +68,7 @@ object NativeEncoderCapabilities {
             .put("codecCount", candidates.length())
             .put("selected", best ?: JSONObject.NULL)
             .put("codecs", candidates)
-            .put("nativeRenderReady", false)
-            .put("note", "Codec ditemukan bukan berarti ekspor native sudah aktif.")
+            .put("nativeRenderReady", best != null)
+            .put("note", if (best != null) "Encoder AVC native dengan input Surface tersedia." else "Encoder AVC dengan input Surface tidak tersedia pada perangkat ini.")
     }
 }
