@@ -1082,12 +1082,12 @@
       targetCtx.drawImage(el, sx, sy, sWidth, sHeight, 0, 0, cw, ch);
     }
 
-    function drawVisualizer(targetCtx, cw, ch, fastMode = false) {
+    function drawVisualizer(targetCtx, cw, ch, fastMode = false, projectTime = state.currentTime) {
       if (!state.viz.enabled) return;
       const data=audioEngine.getFreq(),count=Math.max(8,Math.min(192,Number(state.viz.bars)||48));
       const mode=state.viz.mode||'bars',cx=cw*((state.viz.x??50)/100),cy=ch*((state.viz.y??55)/100);
       const width=cw*.88*(state.viz.scale||1),step=width/count,len=data?data.length:0;
-      const sensitivity=(state.viz.sens||1.5)*1.8,glow=Number(state.viz.glow)||0,now=Date.now()*.001;
+      const sensitivity=(state.viz.sens||1.5)*1.8,glow=Number(state.viz.glow)||0,now=Number.isFinite(projectTime)?projectTime:performance.now()*.001;
       if(!Array.isArray(state.viz.barValues)||state.viz.barValues.length!==count)state.viz.barValues=new Array(count).fill(.12);
       if(!Array.isArray(state.viz.barPeaks)||state.viz.barPeaks.length!==count)state.viz.barPeaks=new Array(count).fill(.035);
       const values=Array.from({length:count},(_,i)=>{
@@ -1193,10 +1193,10 @@
       targetCtx.restore();
     }
 
-    function drawVisualizerOverlay(targetCtx, cw, ch, fastMode = false) {
+    function drawVisualizerOverlay(targetCtx, cw, ch, fastMode = false, projectTime = state.currentTime) {
       const mode = Number(state.viz.overlayMode) || 0;
       if (!mode) return;
-      const freq = audioEngine.getFreq(), bins = 64, now = Date.now() * 0.001;
+      const freq = audioEngine.getFreq(), bins = 64, now = Number.isFinite(projectTime) ? projectTime : performance.now() * 0.001;
       const energy = i => {
         const v = freq && freq.length ? (freq[Math.floor(i / bins * freq.length)] || 0) / 255 : .12 + (Math.sin(now * 2.2 + i * .31) + 1) * .18;
         return Math.max(.035, Math.min(1, v * (state.viz.sens || 1)));
@@ -1297,7 +1297,7 @@
         if (video.readyState >= HTMLMediaElement.HAVE_METADATA) {
           const maxTime = Number.isFinite(video.duration) ? video.duration : Math.max(0, Number(layer.duration) || 0);
           const targetTime = Math.max(0, Math.min(maxTime, projectTime - start));
-          if (Math.abs(video.currentTime - targetTime) > 0.28) {
+          if (Math.abs(video.currentTime - targetTime) > 0.12) {
             try { video.currentTime = targetTime; } catch (e) {}
           }
         }
@@ -1307,6 +1307,67 @@
         } else if (!shouldPlay && !video.paused) {
           video.pause();
         }
+      }
+    }
+
+    function waitForRenderElement(el, kind, timeoutMs = 12000) {
+      if (!el) return Promise.reject(new Error('Elemen media tidak ditemukan.'));
+      const isReady = () => kind === 'image'
+        ? !!(el.complete && el.naturalWidth > 0)
+        : el.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+      if (isReady()) return Promise.resolve();
+      if (kind !== 'image' && el.readyState === 0) {
+        try { el.load(); } catch (e) {}
+      }
+      return new Promise((resolve, reject) => {
+        let settled = false;
+        const cleanup = () => {
+          clearTimeout(timer);
+          ['loadeddata', 'loadedmetadata', 'canplay', 'load'].forEach(name => el.removeEventListener(name, onReady));
+          el.removeEventListener('error', onError);
+        };
+        const finish = (error) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          if (error) reject(error); else resolve();
+        };
+        const onReady = () => { if (isReady()) finish(); };
+        const onError = () => finish(new Error('Media gagal dibaca: ' + (el.currentSrc || el.src || 'sumber tidak diketahui')));
+        const timer = setTimeout(() => finish(new Error('Waktu tunggu media habis. Periksa file video, foto, atau audio yang diimpor.')), timeoutMs);
+        ['loadeddata', 'loadedmetadata', 'canplay', 'load'].forEach(name => el.addEventListener(name, onReady));
+        el.addEventListener('error', onError);
+        onReady();
+      });
+    }
+
+    async function waitForRenderMediaReady(duration) {
+      const tasks = [];
+      for (const layer of state.layers) {
+        if (!layer.visible || Number(layer.startTime || 0) >= duration ||
+            Number(layer.startTime || 0) + Math.max(0, Number(layer.duration) || 0) <= 0) continue;
+        if (layer.type !== 'image' && layer.type !== 'video') continue;
+        const item = state.mediaLibrary.find(media => media.id === layer.mediaId);
+        if (!item || !item.el) throw new Error('Media pada timeline tidak ditemukan.');
+        tasks.push(waitForRenderElement(item.el, layer.type));
+      }
+      if (state.audioEl) tasks.push(waitForRenderElement(state.audioEl, 'audio'));
+      await Promise.all(tasks);
+      // Every video begins at its own source time zero; its layer start controls when it enters.
+      state.layers.filter(layer => layer.visible && layer.type === 'video').forEach(layer => {
+        const item = state.mediaLibrary.find(media => media.id === layer.mediaId);
+        if (item && item.el && Math.abs(item.el.currentTime || 0) > 0.04) {
+          try { item.el.currentTime = 0; } catch (e) {}
+        }
+      });
+    }
+
+    function captureRenderFrame(now) {
+      const capture = window.__renderFrameCapture;
+      if (!capture || !capture.track || typeof capture.track.requestFrame !== 'function') return;
+      if (capture.lastCaptureAt === 0 || now - capture.lastCaptureAt >= capture.frameIntervalMs) {
+        capture.lastCaptureAt = now;
+        try { capture.track.requestFrame(); } catch (e) {}
       }
     }
 
@@ -1326,8 +1387,8 @@
         }
       }
 
-      drawVisualizer(targetCtx, cw, ch, fastMode);
-      drawVisualizerOverlay(targetCtx, cw, ch, fastMode);
+      drawVisualizer(targetCtx, cw, ch, fastMode, t);
+      drawVisualizerOverlay(targetCtx, cw, ch, fastMode, t);
 
       for (let i = 0; i < state.layers.length; i++) {
         const layer = state.layers[i];
@@ -1811,7 +1872,35 @@
         canvas.height = previousCanvasSize.height;
         drawFrame(ctx, canvas.width, canvas.height, state.currentTime, false);
       };
-      const canvasStream = canvas.captureStream(fps);
+      status.textContent = 'Memeriksa kesiapan foto, video, dan audio...';
+      try {
+        await waitForRenderMediaReady(duration);
+      } catch (err) {
+        restoreCanvasSize();
+        status.textContent = 'Media belum siap untuk diekspor: ' + (err.message || err);
+        showToast('Periksa media pada timeline sebelum ekspor.');
+        return;
+      }
+      let canvasStream;
+      let manualFrameTrack = null;
+      try {
+        const manualStream = canvas.captureStream(0);
+        const candidateTrack = manualStream.getVideoTracks()[0];
+        if (candidateTrack && typeof candidateTrack.requestFrame === 'function') {
+          canvasStream = manualStream;
+          manualFrameTrack = candidateTrack;
+        } else {
+          manualStream.getTracks().forEach(track => track.stop());
+          canvasStream = canvas.captureStream(fps);
+        }
+      } catch (captureError) {
+        try { canvasStream = canvas.captureStream(fps); }
+        catch (fallbackError) {
+          restoreCanvasSize();
+          status.textContent = 'Gagal menyiapkan jalur frame: ' + (fallbackError.message || fallbackError);
+          return;
+        }
+      }
       let stream = canvasStream;
       let recorder;
       let chunks = [];
@@ -1841,7 +1930,16 @@
       state.lastFrameTime = 0;
       if (state.audioEl) {
         try { state.audioEl.pause(); state.audioEl.currentTime = 0; await state.audioEl.play(); audioStarted = true; }
-        catch (err) { state.isPlaying = false; state.isRendering = false; canvasStream.getTracks().forEach(track => track.stop()); status.textContent = 'Audio gagal dimulai: ' + (err.message || err); return; }
+        catch (err) {
+          state.isPlaying = false;
+          state.isRendering = false;
+          window.__renderFrameCapture = null;
+          syncVideoLayers(0, false);
+          canvasStream.getTracks().forEach(track => track.stop());
+          restoreCanvasSize();
+          status.textContent = 'Audio gagal dimulai: ' + (err.message || err);
+          return;
+        }
       }
       syncVideoLayers(0, true);
       bar.style.width = '0%'; pct.textContent = '0%';
@@ -1852,6 +1950,7 @@
         if (stopTimer) clearInterval(stopTimer);
         state.isPlaying = false;
         state.isRendering = false;
+        window.__renderFrameCapture = null;
         if (state.audioEl && audioStarted) state.audioEl.pause();
         syncVideoLayers(state.currentTime, false);
         canvasStream.getTracks().forEach(track => track.stop());
@@ -1900,6 +1999,7 @@
       recorder.onerror = event => {
         state.isRendering = false;
         state.isPlaying = false;
+        window.__renderFrameCapture = null;
         if (state.audioEl && audioStarted) state.audioEl.pause();
         window.__activeRenderRecorder = null;
         canvasStream.getTracks().forEach(track => track.stop());
@@ -1912,8 +2012,14 @@
       };
       try {
         recorder.start(1000);
+        if (manualFrameTrack) {
+          window.__renderFrameCapture = { track: manualFrameTrack, frameIntervalMs: 1000 / fps, lastCaptureAt: 0 };
+          drawFrame(ctx, canvas.width, canvas.height, state.currentTime, true);
+          captureRenderFrame(performance.now());
+        }
       } catch (err) {
         window.__activeRenderRecorder = null;
+        window.__renderFrameCapture = null;
         state.isRendering = false;
         state.isPlaying = false;
         if (state.audioEl && audioStarted) state.audioEl.pause();
@@ -1957,6 +2063,7 @@
         document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(Math.ceil(state.duration))}`;
         if (!isTimelineSeeking) document.getElementById('timelineScrubber').value = state.currentTime;
         drawFrame(ctx, canvas.width, canvas.height, state.currentTime, state.isRendering);
+        if (state.isRendering) captureRenderFrame(now);
       }
       requestAnimationFrame(loop);
     }
