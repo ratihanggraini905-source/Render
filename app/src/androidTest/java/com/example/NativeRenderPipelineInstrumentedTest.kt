@@ -91,6 +91,48 @@ class NativeRenderPipelineInstrumentedTest {
         }
     }
 
+    @Test(timeout = 120_000)
+    fun rawPcmAudioIsConvertedToAac() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val wav = File(context.cacheDir, "raw-pcm-source.wav")
+        val aac = File(context.cacheDir, "raw-pcm-output.m4a")
+        try {
+            createWavFixture(wav, durationSeconds = 1)
+            NativeAudioTranscoder.transcode(context, Uri.fromFile(wav), aac, 1_000_000L, bitrate = 128_000, gain = 0.5f)
+            assertTrue("WAV/PCM conversion did not create AAC", aac.exists() && aac.length() > 0L)
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(aac.absolutePath)
+                assertTrue("WAV output must contain AAC", (0 until extractor.trackCount).any {
+                    extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_AAC
+                })
+            } finally { extractor.release() }
+        } finally { wav.delete(); aac.delete() }
+    }
+
+    private fun createWavFixture(output: File, durationSeconds: Int) {
+        val sampleRate = 44_100
+        val sampleCount = sampleRate * durationSeconds
+        val dataSize = sampleCount * 2
+        val wav = ByteBuffer.allocate(44 + dataSize).order(ByteOrder.LITTLE_ENDIAN)
+        wav.put("RIFF".toByteArray(Charsets.US_ASCII))
+        wav.putInt(36 + dataSize)
+        wav.put("WAVEfmt ".toByteArray(Charsets.US_ASCII))
+        wav.putInt(16)
+        wav.putShort(1)
+        wav.putShort(1)
+        wav.putInt(sampleRate)
+        wav.putInt(sampleRate * 2)
+        wav.putShort(2)
+        wav.putShort(16)
+        wav.put("data".toByteArray(Charsets.US_ASCII))
+        wav.putInt(dataSize)
+        repeat(sampleCount) { index ->
+            val sample = (sin(2.0 * PI * (440.0 * index / sampleRate)) * 7000.0).toInt()
+            wav.putShort(sample.toShort())
+        }
+        output.writeBytes(wav.array())
+    }
     private fun createAacFixture(context: Context, output: File, durationUs: Long) {
         val sampleRate = 44_100
         val channels = 1
