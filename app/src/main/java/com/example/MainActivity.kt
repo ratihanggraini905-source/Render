@@ -415,9 +415,10 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     if (audioClips.isNotEmpty()) {
-                        audioTemp = File(cacheDir, "native-audio-mix-${System.nanoTime()}.m4a")
+                        val mixedAudio = File(cacheDir, "native-audio-mix-${System.nanoTime()}.m4a")
+                        audioTemp = mixedAudio
                         NativeAudioTimelineMixer.mixToAac(
-                            this@MainActivity, audioClips, audioTemp, durationUs, audioBitrateKbps * 1000
+                            this@MainActivity, audioClips, mixedAudio, durationUs, audioBitrateKbps * 1000
                         )
                     }
                     check(!nativeRenderCancelled.get()) { "Ekspor dibatalkan" }
