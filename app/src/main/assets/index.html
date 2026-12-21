@@ -1082,12 +1082,12 @@
       targetCtx.drawImage(el, sx, sy, sWidth, sHeight, 0, 0, cw, ch);
     }
 
-    function drawVisualizer(targetCtx, cw, ch, fastMode = false) {
+    function drawVisualizer(targetCtx, cw, ch, fastMode = false, projectTime = state.currentTime) {
       if (!state.viz.enabled) return;
       const data=audioEngine.getFreq(),count=Math.max(8,Math.min(192,Number(state.viz.bars)||48));
       const mode=state.viz.mode||'bars',cx=cw*((state.viz.x??50)/100),cy=ch*((state.viz.y??55)/100);
       const width=cw*.88*(state.viz.scale||1),step=width/count,len=data?data.length:0;
-      const sensitivity=(state.viz.sens||1.5)*1.8,glow=Number(state.viz.glow)||0,now=Date.now()*.001;
+      const sensitivity=(state.viz.sens||1.5)*1.8,glow=Number(state.viz.glow)||0,now=Number.isFinite(projectTime)?projectTime:performance.now()*.001;
       if(!Array.isArray(state.viz.barValues)||state.viz.barValues.length!==count)state.viz.barValues=new Array(count).fill(.12);
       if(!Array.isArray(state.viz.barPeaks)||state.viz.barPeaks.length!==count)state.viz.barPeaks=new Array(count).fill(.035);
       const values=Array.from({length:count},(_,i)=>{
@@ -1193,10 +1193,10 @@
       targetCtx.restore();
     }
 
-    function drawVisualizerOverlay(targetCtx, cw, ch, fastMode = false) {
+    function drawVisualizerOverlay(targetCtx, cw, ch, fastMode = false, projectTime = state.currentTime) {
       const mode = Number(state.viz.overlayMode) || 0;
       if (!mode) return;
-      const freq = audioEngine.getFreq(), bins = 64, now = Date.now() * 0.001;
+      const freq = audioEngine.getFreq(), bins = 64, now = Number.isFinite(projectTime) ? projectTime : performance.now() * 0.001;
       const energy = i => {
         const v = freq && freq.length ? (freq[Math.floor(i / bins * freq.length)] || 0) / 255 : .12 + (Math.sin(now * 2.2 + i * .31) + 1) * .18;
         return Math.max(.035, Math.min(1, v * (state.viz.sens || 1)));
@@ -1326,8 +1326,8 @@
         }
       }
 
-      drawVisualizer(targetCtx, cw, ch, fastMode);
-      drawVisualizerOverlay(targetCtx, cw, ch, fastMode);
+      drawVisualizer(targetCtx, cw, ch, fastMode, t);
+      drawVisualizerOverlay(targetCtx, cw, ch, fastMode, t);
 
       for (let i = 0; i < state.layers.length; i++) {
         const layer = state.layers[i];
