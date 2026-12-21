@@ -945,16 +945,21 @@
         a.onloadedmetadata = () => {
           if (isFinite(a.duration) && a.duration > 0) {
             item.duration = a.duration;
+            const audioLayer = state.layers.find(layer => layer.type === 'audio' && layer.mediaId === item.id);
+            if (audioLayer) {
+              audioLayer.duration = a.duration;
+              audioLayer.trimEnd = Math.max(Number(audioLayer.trimStart) || 0, a.duration);
+              renderLayerList();
+            }
             if (state.activeAudioId === item.id) {
-              // The active audio file is the single source of truth for project duration.
-              state.duration = a.duration;
+              state.duration = Math.max(a.duration, ...state.layers.filter(layer => layer.visible).map(layer => Number(layer.startTime || 0) + Number(layer.duration || 0)));
               state.currentTime = 0;
               const scrubber = document.getElementById('timelineScrubber');
               scrubber.min = '0';
-              scrubber.max = String(a.duration);
+              scrubber.max = String(state.duration);
               scrubber.step = '0.01';
               scrubber.value = '0';
-              document.getElementById('durationInput').value = Math.ceil(a.duration);
+              document.getElementById('durationInput').value = Math.ceil(state.duration);
               document.getElementById('timelinePosText').textContent = `00:00 / ${fmtTime(Math.ceil(state.duration))}`;
               document.getElementById('timeDisplay').textContent = `00:00 / ${fmtTime(Math.ceil(state.duration))}`;
             }
@@ -1350,8 +1355,8 @@
       for (const layer of state.layers) {
         if (!layer.visible || Number(layer.startTime || 0) >= duration ||
             Number(layer.startTime || 0) + Math.max(0, Number(layer.duration) || 0) <= 0) continue;
-        if (layer.type !== 'image' && layer.type !== 'video') continue;
-        const item = state.mediaLibrary.find(media => media.id === layer.mediaId);
+        if (layer.type !== 'image' && layer.type !== 'video' && layer.type !== 'audio') continue;
+        const item = mediaRegistry.get(layer.mediaId);
         if (!item || !item.el) throw new Error('Media pada timeline tidak ditemukan.');
         tasks.push(waitForRenderElement(item.el, layer.type));
       }
@@ -1460,6 +1465,16 @@
       const item = state.mediaLibrary.find(m => m.id === id);
       if (!item) return;
       if (item.type === 'audio') {
+        pushHistory();
+        const existingAudioLayer = state.layers.find(layer => layer.type === 'audio' && layer.mediaId === item.id);
+        if (!existingAudioLayer) {
+          const audioDuration = Number(item.duration) > 0 ? Number(item.duration) : 10;
+          state.layers.push({
+            id: nextId('lyr'), mediaId: item.id, type: 'audio', name: item.name,
+            visible: true, startTime: 0, duration: audioDuration,
+            trimStart: 0, trimEnd: audioDuration, gain: 1
+          });
+        }
         if (state.audioEl) state.audioEl.pause();
         state.audioEl = item.el;
         state.audioEl.muted = false;
@@ -1469,18 +1484,24 @@
         updateVizButton();
         document.getElementById('activeAudioInfo').textContent = `Audio aktif: ${item.name}`;
         if (Number.isFinite(state.audioEl.duration) && state.audioEl.duration > 0) {
-          state.duration = state.audioEl.duration;
+          const audioLayer = state.layers.find(layer => layer.type === 'audio' && layer.mediaId === item.id);
+          if (audioLayer) {
+            audioLayer.duration = state.audioEl.duration;
+            audioLayer.trimEnd = state.audioEl.duration;
+          }
+          state.duration = Math.max(state.audioEl.duration, ...state.layers.filter(layer => layer.visible).map(layer => Number(layer.startTime || 0) + Number(layer.duration || 0)));
           state.currentTime = 0;
           const scrubber = document.getElementById('timelineScrubber');
           scrubber.min = '0';
-          scrubber.max = String(state.audioEl.duration);
+          scrubber.max = String(state.duration);
           scrubber.step = '0.01';
           scrubber.value = '0';
           document.getElementById('durationInput').value = Math.ceil(state.duration);
           document.getElementById('timelinePosText').textContent = `00:00 / ${fmtTime(Math.ceil(state.duration))}`;
           document.getElementById('timeDisplay').textContent = `00:00 / ${fmtTime(Math.ceil(state.duration))}`;
         }
-        showToast(`Audio aktif: ${item.name}`);
+        renderLayerList();
+        showToast(`Audio ditambahkan ke timeline: ${item.name}`);
         return;
       }
       const newLayer = { id: nextId('lyr'), mediaId: item.id, type: item.type, name: item.name, visible: true, startTime: 0, duration: 10 };
@@ -1976,7 +1997,9 @@
       post.classList.add('hidden');
       if (state.isRendering) { showToast('Ekspor sedang berjalan'); return; }
       if (!window.Android || typeof window.Android.startNativeRender !== 'function' || typeof window.Android.submitNativeFrame !== 'function') { status.textContent = 'Encoder native Android tidak tersedia.'; return; }
-      const duration = Math.max(1, Math.min(600, Number(state.duration) || 30));
+      const visibleAudioEnd = state.layers.filter(layer => layer.type === 'audio' && layer.visible)
+        .reduce((end, layer) => Math.max(end, Number(layer.startTime || 0) + Math.max(0, Number(layer.duration) || 0)), 0);
+      const duration = Math.max(1, Math.min(600, Math.max(Number(state.duration) || 30, visibleAudioEnd)));
       const aspect = document.getElementById('renderAspect').value;
       if (aspect && ASPECT_RATIOS[aspect]) { state.aspect = aspect; document.getElementById('aspectSelect').value = aspect; resizeCanvas(); }
       const codecCaps = window.nativeEncoderCapabilities && window.nativeEncoderCapabilities.selected;
@@ -2006,7 +2029,23 @@
         status.textContent = 'Menyiapkan encoder AVC/AAC native dan media timeline...';
         await waitForRenderMediaReady(duration);
         const title = (document.getElementById('renderFileName').value || 'fast-render-studio').replace(/[^a-z0-9_-]/gi, '_');
-        await waitForNativeCallback('startNativeRender', width, outHeight, fps, bitrate, audioBitrateKbps, audioGain, duration, state.activeAudioId || '', title, (codecCaps && codecCaps.name) || '');
+        const audioTimeline = state.layers
+          .filter(layer => layer.type === 'audio' && layer.visible)
+          .map(layer => {
+            const item = mediaRegistry.get(layer.mediaId);
+            const sourceDuration = Number(item && item.duration) || Number(layer.duration) || 0;
+            const trimStart = Math.max(0, Number(layer.trimStart) || 0);
+            const trimEnd = Math.min(sourceDuration, Number(layer.trimEnd) > trimStart ? Number(layer.trimEnd) : sourceDuration);
+            return {
+              id: layer.mediaId,
+              startTime: Math.max(0, Number(layer.startTime) || 0),
+              trimStart,
+              trimEnd,
+              gain: Math.max(0, Math.min(2, Number(layer.gain ?? 1)))
+            };
+          })
+          .filter(clip => clip.trimEnd > clip.trimStart);
+        await waitForNativeCallback('startNativeRender', width, outHeight, fps, bitrate, audioBitrateKbps, audioGain, duration, JSON.stringify(audioTimeline), title, (codecCaps && codecCaps.name) || '');
         const total = Math.ceil(duration * fps);
         // Audio spectrum does not need a new analyser capture for every encoded frame.
         // Limit expensive media pause/play + analyser sampling to 15 Hz and reuse the
