@@ -1,0 +1,297 @@
+package com.example
+
+import android.graphics.Bitmap
+import android.media.MediaCodec
+import android.media.MediaFormat
+import android.media.MediaMuxer
+import android.opengl.EGL14
+import android.opengl.EGLExt
+import android.opengl.GLES20
+import android.opengl.GLUtils
+import android.view.Surface
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+
+/**
+ * First native-render building block: timestamped AVC frames rendered through EGL
+ * directly into MediaCodec's input Surface and muxed into an MP4 video track.
+ *
+ * Audio muxing, WebView frame transport and the JS bridge are deliberately separate
+ * follow-up stages. Callers must feed monotonically increasing presentation timestamps.
+ */
+class NativeVideoEncoder(
+    private val output: File,
+    private val width: Int,
+    private val height: Int,
+    private val fps: Int = 30,
+    private val bitrate: Int = 8_000_000
+) : AutoCloseable {
+    private var codec: MediaCodec? = null
+    private var muxer: MediaMuxer? = null
+    private var inputSurface: Surface? = null
+    private var eglDisplay: android.opengl.EGLDisplay = EGL14.EGL_NO_DISPLAY
+    private var eglContext: android.opengl.EGLContext = EGL14.EGL_NO_CONTEXT
+    private var eglSurface: android.opengl.EGLSurface = EGL14.EGL_NO_SURFACE
+    private var program = 0
+    private var textureId = 0
+    private var trackIndex = -1
+    private var muxerStarted = false
+    private var started = false
+    private var finished = false
+    private var lastPresentationTimeUs = -1L
+    private val bufferInfo = MediaCodec.BufferInfo()
+
+    init {
+        require(width >= 2 && height >= 2 && width % 2 == 0 && height % 2 == 0) {
+            "Ukuran video harus genap dan minimal 2x2"
+        }
+        require(fps in 1..120) { "FPS harus antara 1 sampai 120" }
+        require(bitrate in 250_000..100_000_000) { "Bitrate di luar batas aman" }
+    }
+
+    @Synchronized
+    fun start() {
+        check(!started && !finished) { "Encoder sudah pernah dimulai" }
+        require(output.parentFile?.let { it.exists() || it.mkdirs() } != false) {
+            "Folder output tidak dapat dibuat"
+        }
+        try {
+            val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
+                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfoColorFormat.SURFACE)
+                setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+                setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+            }
+            codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC).also {
+                it.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                inputSurface = it.createInputSurface()
+                it.start()
+            }
+            muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            createEglInputSurface(inputSurface ?: error("Input Surface encoder tidak tersedia"))
+            program = createProgram(VERTEX_SHADER, FRAGMENT_SHADER)
+            textureId = createTexture()
+            started = true
+        } catch (error: Throwable) {
+            releaseResources()
+            throw error
+        }
+    }
+
+    /** Render one full-frame bitmap at an explicit media timestamp (microseconds). */
+    @Synchronized
+    fun renderFrame(bitmap: Bitmap, presentationTimeUs: Long) {
+        check(started && !finished) { "Encoder belum aktif atau sudah selesai" }
+        require(!bitmap.isRecycled) { "Bitmap sudah dilepas" }
+        require(bitmap.width == width && bitmap.height == height) {
+            "Ukuran frame ${bitmap.width}x${bitmap.height} tidak sama dengan output ${width}x${height}"
+        }
+        require(presentationTimeUs >= 0 && presentationTimeUs > lastPresentationTimeUs) {
+            "Timestamp frame harus meningkat secara monoton"
+        }
+        makeEglCurrent()
+        GLES20.glViewport(0, 0, width, height)
+        GLES20.glUseProgram(program)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+
+        val position = floatBuffer(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
+        val texture = floatBuffer(floatArrayOf(0f, 1f, 1f, 1f, 0f, 0f, 1f, 0f))
+        val positionHandle = GLES20.glGetAttribLocation(program, "aPosition")
+        val textureHandle = GLES20.glGetAttribLocation(program, "aTextureCoord")
+        GLES20.glEnableVertexAttribArray(positionHandle)
+        GLES20.glVertexAttribPointer(positionHandle, 2, GLES20.GL_FLOAT, false, 0, position)
+        GLES20.glEnableVertexAttribArray(textureHandle)
+        GLES20.glVertexAttribPointer(textureHandle, 2, GLES20.GL_FLOAT, false, 0, texture)
+        GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uTexture"), 0)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        check(EGL14.eglSwapBuffers(eglDisplay, eglSurface)) { "Gagal mengirim frame ke encoder EGL" }
+        EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, presentationTimeUs * 1_000L)
+        check(EGL14.eglSwapBuffers(eglDisplay, eglSurface)) { "Gagal menyelesaikan frame EGL" }
+        lastPresentationTimeUs = presentationTimeUs
+        drainEncoder(endOfStream = false)
+    }
+
+    @Synchronized
+    fun finish() {
+        check(started && !finished) { "Encoder belum aktif atau sudah selesai" }
+        try {
+            codec?.signalEndOfInputStream()
+            drainEncoder(endOfStream = true)
+            check(muxerStarted && trackIndex >= 0) { "Encoder tidak menghasilkan track video MP4" }
+            finished = true
+        } finally {
+            releaseResources()
+        }
+    }
+
+    private fun drainEncoder(endOfStream: Boolean) {
+        val encoder = codec ?: error("MediaCodec tidak tersedia")
+        var sawEndOfStream = false
+        var idlePolls = 0
+        while (!sawEndOfStream) {
+            val outputIndex = encoder.dequeueOutputBuffer(bufferInfo, if (endOfStream) 10_000L else 0L)
+            when {
+                outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                    if (!endOfStream) return
+                    idlePolls++
+                    check(idlePolls < 100) { "Timeout menunggu frame terakhir dari encoder" }
+                }
+                outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                    check(!muxerStarted) { "Format output encoder berubah lebih dari sekali" }
+                    val format = encoder.outputFormat
+                    trackIndex = muxer?.addTrack(format) ?: error("MP4 muxer tidak tersedia")
+                    muxer?.start()
+                    muxerStarted = true
+                }
+                outputIndex >= 0 -> {
+                    val encoded = encoder.getOutputBuffer(outputIndex)
+                    if (bufferInfo.size > 0 && encoded != null) {
+                        check(muxerStarted) { "Data encoder datang sebelum format MP4 siap" }
+                        encoded.position(bufferInfo.offset)
+                        encoded.limit(bufferInfo.offset + bufferInfo.size)
+                        muxer?.writeSampleData(trackIndex, encoded, bufferInfo)
+                    }
+                    sawEndOfStream = (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+                    encoder.releaseOutputBuffer(outputIndex, false)
+                }
+            }
+        }
+    }
+
+    private fun createEglInputSurface(surface: Surface) {
+        eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+        check(eglDisplay != EGL14.EGL_NO_DISPLAY) { "EGL display tidak tersedia" }
+        val versions = IntArray(2)
+        check(EGL14.eglInitialize(eglDisplay, versions, 0, versions, 1)) { "Inisialisasi EGL gagal" }
+        val configAttributes = intArrayOf(
+            EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8,
+            EGL14.EGL_ALPHA_SIZE, 8, EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+            EGL_RECORDABLE_ANDROID, 1, EGL14.EGL_NONE
+        )
+        val configs = arrayOfNulls<android.opengl.EGLConfig>(1)
+        val count = IntArray(1)
+        check(EGL14.eglChooseConfig(eglDisplay, configAttributes, 0, configs, 0, 1, count, 0) && count[0] > 0) {
+            "Konfigurasi EGL untuk MediaCodec tidak tersedia"
+        }
+        val contextAttributes = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE)
+        eglContext = EGL14.eglCreateContext(eglDisplay, configs[0], EGL14.EGL_NO_CONTEXT, contextAttributes, 0)
+        check(eglContext != EGL14.EGL_NO_CONTEXT) { "EGL context gagal dibuat" }
+        val surfaceAttributes = intArrayOf(EGL14.EGL_NONE)
+        eglSurface = EGL14.eglCreateWindowSurface(eglDisplay, configs[0], surface, surfaceAttributes, 0)
+        check(eglSurface != EGL14.EGL_NO_SURFACE) { "EGL window surface gagal dibuat" }
+        makeEglCurrent()
+    }
+
+    private fun makeEglCurrent() {
+        check(EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
+            "Tidak dapat mengaktifkan EGL context"
+        }
+    }
+
+    private fun createTexture(): Int {
+        val ids = IntArray(1)
+        GLES20.glGenTextures(1, ids, 0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, ids[0])
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        return ids[0]
+    }
+
+    private fun createProgram(vertex: String, fragment: String): Int {
+        fun compile(type: Int, source: String): Int {
+            val shader = GLES20.glCreateShader(type)
+            GLES20.glShaderSource(shader, source)
+            GLES20.glCompileShader(shader)
+            val status = IntArray(1)
+            GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, status, 0)
+            check(status[0] == GLES20.GL_TRUE) {
+                "Shader EGL gagal dikompilasi: ${GLES20.glGetShaderInfoLog(shader)}"
+            }
+            return shader
+        }
+        val vertexShader = compile(GLES20.GL_VERTEX_SHADER, vertex)
+        val fragmentShader = compile(GLES20.GL_FRAGMENT_SHADER, fragment)
+        val linked = GLES20.glCreateProgram()
+        GLES20.glAttachShader(linked, vertexShader)
+        GLES20.glAttachShader(linked, fragmentShader)
+        GLES20.glLinkProgram(linked)
+        val status = IntArray(1)
+        GLES20.glGetProgramiv(linked, GLES20.GL_LINK_STATUS, status, 0)
+        GLES20.glDeleteShader(vertexShader)
+        GLES20.glDeleteShader(fragmentShader)
+        check(status[0] == GLES20.GL_TRUE) {
+            "Program EGL gagal ditautkan: ${GLES20.glGetProgramInfoLog(linked)}"
+        }
+        return linked
+    }
+
+    private fun floatBuffer(values: FloatArray): FloatBuffer =
+        ByteBuffer.allocateDirect(values.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
+            put(values)
+            position(0)
+        }
+
+    private fun releaseResources() {
+        if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
+            if (eglSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(eglDisplay, eglSurface)
+            if (eglContext != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(eglDisplay, eglContext)
+            EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+            EGL14.eglTerminate(eglDisplay)
+        }
+        eglDisplay = EGL14.EGL_NO_DISPLAY
+        eglContext = EGL14.EGL_NO_CONTEXT
+        eglSurface = EGL14.EGL_NO_SURFACE
+        if (textureId != 0) GLES20.glDeleteTextures(1, intArrayOf(textureId), 0)
+        if (program != 0) GLES20.glDeleteProgram(program)
+        textureId = 0
+        program = 0
+        try { codec?.stop() } catch (_: Exception) {}
+        codec?.release()
+        codec = null
+        inputSurface?.release()
+        inputSurface = null
+        try { if (muxerStarted) muxer?.stop() } catch (_: Exception) {}
+        muxer?.release()
+        muxer = null
+        muxerStarted = false
+        started = false
+    }
+
+    override fun close() {
+        synchronized(this) {
+            if (!finished) {
+                finished = true
+                releaseResources()
+            }
+        }
+    }
+
+    companion object {
+        private const val EGL_RECORDABLE_ANDROID = 0x3142
+        private const val MediaCodecInfoColorFormat = 0x7F000789 // COLOR_FormatSurface
+
+        private const val VERTEX_SHADER = """
+            attribute vec4 aPosition;
+            attribute vec2 aTextureCoord;
+            varying vec2 vTextureCoord;
+            void main() {
+                gl_Position = aPosition;
+                vTextureCoord = aTextureCoord;
+            }
+        """
+        private const val FRAGMENT_SHADER = """
+            precision mediump float;
+            varying vec2 vTextureCoord;
+            uniform sampler2D uTexture;
+            void main() {
+                gl_FragColor = texture2D(uTexture, vTextureCoord);
+            }
+        """
+    }
+}
