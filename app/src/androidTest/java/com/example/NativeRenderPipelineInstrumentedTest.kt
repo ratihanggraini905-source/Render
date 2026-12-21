@@ -1,0 +1,169 @@
+package com.example
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMuxer
+import android.net.Uri
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.PI
+import kotlin.math.sin
+
+@RunWith(AndroidJUnit4::class)
+class NativeRenderPipelineInstrumentedTest {
+    @Test
+    fun nativeTimelineVideoAndTranscodedAudioProducePlayableMp4Tracks() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val sourceAudio = File(context.cacheDir, "pipeline-source.m4a")
+        val transcodedAudio = File(context.cacheDir, "pipeline-aac.m4a")
+        val output = File(context.cacheDir, "pipeline-output.mp4")
+        try {
+            createAacFixture(context, sourceAudio, durationUs = 1_000_000L)
+            NativeAudioTranscoder.transcode(context, Uri.fromFile(sourceAudio), transcodedAudio, 1_000_000L)
+            assertTrue("AAC transcoder did not create a file", transcodedAudio.exists() && transcodedAudio.length() > 0L)
+
+            val encoder = NativeVideoEncoder(
+                output = output,
+                width = 320,
+                height = 240,
+                fps = 15,
+                bitrate = 1_500_000,
+                audioFile = transcodedAudio,
+                audioDurationUs = 1_000_000L
+            )
+            encoder.start()
+            repeat(15) { frame ->
+                val bitmap = Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888)
+                bitmap.eraseColor(Color.rgb((frame * 17) % 255, (frame * 29) % 255, (frame * 43) % 255))
+                try {
+                    encoder.renderFrame(bitmap, frame * 1_000_000L / 15L)
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            encoder.finish()
+            assertTrue("Native MP4 output is missing", output.exists() && output.length() > 1024L)
+
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(output.absolutePath)
+                val mimeTypes = (0 until extractor.trackCount).mapNotNull { index ->
+                    extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)
+                }
+                assertTrue("MP4 must contain an AVC video track: $mimeTypes", mimeTypes.any { it == MediaFormat.MIMETYPE_VIDEO_AVC })
+                assertTrue("MP4 must contain an AAC audio track: $mimeTypes", mimeTypes.any { it == MediaFormat.MIMETYPE_AUDIO_AAC })
+                var videoSamples = 0
+                var audioSamples = 0
+                for (track in 0 until extractor.trackCount) {
+                    extractor.selectTrack(track)
+                    val buffer = ByteBuffer.allocate(256 * 1024)
+                    while (true) {
+                        buffer.clear()
+                        val size = extractor.readSampleData(buffer, 0)
+                        if (size < 0) break
+                        if (mimeTypes[track] == MediaFormat.MIMETYPE_VIDEO_AVC) videoSamples++
+                        if (mimeTypes[track] == MediaFormat.MIMETYPE_AUDIO_AAC) audioSamples++
+                        extractor.advance()
+                    }
+                    extractor.unselectTrack(track)
+                    extractor.seekTo(0L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                }
+                assertTrue("MP4 video track contains no samples", videoSamples > 0)
+                assertTrue("MP4 audio track contains no samples", audioSamples > 0)
+            } finally {
+                extractor.release()
+            }
+        } finally {
+            sourceAudio.delete()
+            transcodedAudio.delete()
+            output.delete()
+        }
+    }
+
+    private fun createAacFixture(context: Context, output: File, durationUs: Long) {
+        val sampleRate = 44_100
+        val channels = 1
+        val totalSamples = (durationUs * sampleRate / 1_000_000L).toInt()
+        val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, channels).apply {
+            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+            setInteger(MediaFormat.KEY_BIT_RATE, 96_000)
+            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16 * 1024)
+        }
+        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+        var muxer: MediaMuxer? = null
+        var muxerStarted = false
+        var track = -1
+        val info = MediaCodec.BufferInfo()
+        var inputDone = false
+        var outputDone = false
+        try {
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            codec.start()
+            muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            var sampleOffset = 0
+            while (!outputDone) {
+                if (!inputDone) {
+                    val inputIndex = codec.dequeueInputBuffer(10_000L)
+                    if (inputIndex >= 0) {
+                        val input = codec.getInputBuffer(inputIndex) ?: error("AAC fixture input buffer missing")
+                        input.clear()
+                        val remaining = totalSamples - sampleOffset
+                        if (remaining <= 0) {
+                            codec.queueInputBuffer(inputIndex, 0, 0, durationUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputDone = true
+                        } else {
+                            val count = minOf(1024, remaining)
+                            val pcm = ByteBuffer.allocate(count * 2).order(ByteOrder.LITTLE_ENDIAN)
+                            repeat(count) { index ->
+                                val sample = (sin(2.0 * PI * (440.0 * (sampleOffset + index) / sampleRate)) * 7000.0).toInt()
+                                pcm.putShort(sample.toShort())
+                            }
+                            pcm.flip()
+                            input.put(pcm)
+                            val pts = sampleOffset.toLong() * 1_000_000L / sampleRate
+                            codec.queueInputBuffer(inputIndex, 0, count * 2, pts, 0)
+                            sampleOffset += count
+                        }
+                    }
+                }
+                val outputIndex = codec.dequeueOutputBuffer(info, 10_000L)
+                when {
+                    outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        track = muxer.addTrack(codec.outputFormat)
+                        muxer.start()
+                        muxerStarted = true
+                    }
+                    outputIndex >= 0 -> {
+                        val encoded = codec.getOutputBuffer(outputIndex)
+                        if (info.size > 0 && encoded != null &&
+                            (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                            check(muxerStarted) { "AAC fixture format not ready" }
+                            encoded.position(info.offset)
+                            encoded.limit(info.offset + info.size)
+                            muxer.writeSampleData(track, encoded, info)
+                        }
+                        outputDone = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+                        codec.releaseOutputBuffer(outputIndex, false)
+                    }
+                }
+            }
+            assertTrue("AAC fixture did not produce a muxed track", muxerStarted && track >= 0)
+        } finally {
+            try { codec.stop() } catch (_: Exception) {}
+            codec.release()
+            try { if (muxerStarted) muxer?.stop() } catch (_: Exception) {}
+            muxer?.release()
+        }
+    }
+}
