@@ -1297,7 +1297,7 @@
         if (video.readyState >= HTMLMediaElement.HAVE_METADATA) {
           const maxTime = Number.isFinite(video.duration) ? video.duration : Math.max(0, Number(layer.duration) || 0);
           const targetTime = Math.max(0, Math.min(maxTime, projectTime - start));
-          if (Math.abs(video.currentTime - targetTime) > 0.28) {
+          if (Math.abs(video.currentTime - targetTime) > 0.12) {
             try { video.currentTime = targetTime; } catch (e) {}
           }
         }
@@ -1927,7 +1927,16 @@
       state.lastFrameTime = 0;
       if (state.audioEl) {
         try { state.audioEl.pause(); state.audioEl.currentTime = 0; await state.audioEl.play(); audioStarted = true; }
-        catch (err) { state.isPlaying = false; state.isRendering = false; canvasStream.getTracks().forEach(track => track.stop()); status.textContent = 'Audio gagal dimulai: ' + (err.message || err); return; }
+        catch (err) {
+          state.isPlaying = false;
+          state.isRendering = false;
+          window.__renderFrameCapture = null;
+          syncVideoLayers(0, false);
+          canvasStream.getTracks().forEach(track => track.stop());
+          restoreCanvasSize();
+          status.textContent = 'Audio gagal dimulai: ' + (err.message || err);
+          return;
+        }
       }
       syncVideoLayers(0, true);
       bar.style.width = '0%'; pct.textContent = '0%';
