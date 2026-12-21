@@ -1983,6 +1983,9 @@
       const maxCodecFps = Math.max(1, Math.min(60, Number(codecCaps && codecCaps.maxFps) || 60));
       const fps = Math.max(1, Math.min(maxCodecFps, parseInt(document.getElementById('renderFps').value, 10) || 30));
       const quality = document.getElementById('renderVideoQuality').value;
+      // Match the intermediate JPEG payload to the selected output quality. Lower tiers
+      // transfer fewer bytes through the WebView bridge; Ultra retains extra headroom.
+      const frameTransferQuality = ({low:0.78,medium:0.84,high:0.90,ultra:0.94})[quality] || 0.90;
       const qualityBitrate = ({low:3,medium:5,high:8,ultra:16})[quality] || 8;
       const requestedBitrate = Math.max(1, Math.min(20, parseFloat(document.getElementById('renderBitrateSlider').value) || qualityBitrate));
       const maxCodecBitrate = Number(codecCaps && codecCaps.maxBitrate) > 0 ? Number(codecCaps.maxBitrate) / 1000000 : 20;
@@ -2025,7 +2028,7 @@
           state.currentTime = t;
           syncVideoLayers(t, false);
           drawFrame(ctx, width, outHeight, t, true, true);
-          const data = canvas.toDataURL('image/jpeg', 0.92).split(',')[1];
+          const data = canvas.toDataURL('image/jpeg', frameTransferQuality).split(',')[1];
           await waitForNativeCallback('submitNativeFrame', data, Math.round(t * 1000000));
           if (i % Math.max(1, Math.floor(fps / 2)) === 0 || i === total - 1) {
             const progress = Math.floor((i + 1) / total * 99);
