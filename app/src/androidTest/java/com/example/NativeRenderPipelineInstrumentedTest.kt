@@ -9,11 +9,13 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
-import android.os.SystemClock
-import android.util.Log
+import android.webkit.WebResourceResponse
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertArrayEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -24,6 +26,61 @@ import kotlin.math.sin
 
 @RunWith(AndroidJUnit4::class)
 class NativeRenderPipelineInstrumentedTest {
+    @Test(timeout = 30_000)
+    fun importedAndroidMediaSupportsByteRangeRequests() {
+        val file = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "range-fixture.bin")
+        val payload = "0123456789".toByteArray(Charsets.UTF_8)
+        file.writeBytes(payload)
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                val uri = Uri.fromFile(file)
+                val key = "range-test-media"
+                fun request(range: String?): WebResourceResponse {
+                    var response: WebResourceResponse? = null
+                    scenario.onActivity { activity ->
+                        val field = MainActivity::class.java.getDeclaredField("importedMediaUris")
+                        field.isAccessible = true
+                        @Suppress("UNCHECKED_CAST")
+                        val media = field.get(activity) as java.util.concurrent.ConcurrentHashMap<String, Uri>
+                        media[key] = uri
+                        response = activity.openImportedMedia(key, range)
+                    }
+                    return checkNotNull(response) { "Media range response was not returned" }
+                }
+
+                val first = request("bytes=0-3")
+                assertEquals(206, first.statusCode)
+                assertEquals("bytes 0-3/10", first.responseHeaders?.get("Content-Range"))
+                assertArrayEquals("0123".toByteArray(Charsets.UTF_8), first.data.readBytes())
+                first.data.close()
+
+                val openEnded = request("bytes=4-")
+                assertEquals(206, openEnded.statusCode)
+                assertEquals("bytes 4-9/10", openEnded.responseHeaders?.get("Content-Range"))
+                assertArrayEquals("456789".toByteArray(Charsets.UTF_8), openEnded.data.readBytes())
+                openEnded.data.close()
+
+                val suffix = request("bytes=-3")
+                assertEquals(206, suffix.statusCode)
+                assertEquals("bytes 7-9/10", suffix.responseHeaders?.get("Content-Range"))
+                assertArrayEquals("789".toByteArray(Charsets.UTF_8), suffix.data.readBytes())
+                suffix.data.close()
+
+                val invalid = request("bytes=20-30")
+                assertEquals(416, invalid.statusCode)
+                assertEquals("bytes */10", invalid.responseHeaders?.get("Content-Range"))
+                invalid.data.close()
+
+                val full = request(null)
+                assertEquals(200, full.statusCode)
+                assertArrayEquals(payload, full.data.readBytes())
+                full.data.close()
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
     @Test(timeout = 120_000)
     fun nativeTimelineVideoAndTranscodedAudioProducePlayableMp4Tracks() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -67,15 +124,43 @@ class NativeRenderPipelineInstrumentedTest {
                 assertTrue("MP4 must contain an AAC audio track: $mimeTypes", mimeTypes.any { it == MediaFormat.MIMETYPE_AUDIO_AAC })
                 var videoSamples = 0
                 var audioSamples = 0
+                var videoFirstPtsUs = -1L
+                var videoLastPtsUs = -1L
+                var audioFirstPtsUs = -1L
+                var audioLastPtsUs = -1L
+                var previousVideoPtsUs = -1L
+                var previousAudioPtsUs = -1L
+                var videoDurationUs = -1L
+                var audioDurationUs = -1L
                 for (track in 0 until extractor.trackCount) {
+                    val mime = mimeTypes[track]
+                    val format = extractor.getTrackFormat(track)
+                    val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                        format.getLong(MediaFormat.KEY_DURATION)
+                    } else -1L
+                    if (mime == MediaFormat.MIMETYPE_VIDEO_AVC) videoDurationUs = durationUs
+                    if (mime == MediaFormat.MIMETYPE_AUDIO_AAC) audioDurationUs = durationUs
                     extractor.selectTrack(track)
                     val buffer = ByteBuffer.allocate(256 * 1024)
                     while (true) {
                         buffer.clear()
                         val size = extractor.readSampleData(buffer, 0)
                         if (size < 0) break
-                        if (mimeTypes[track] == MediaFormat.MIMETYPE_VIDEO_AVC) videoSamples++
-                        if (mimeTypes[track] == MediaFormat.MIMETYPE_AUDIO_AAC) audioSamples++
+                        val ptsUs = extractor.sampleTime
+                        if (mime == MediaFormat.MIMETYPE_VIDEO_AVC) {
+                            assertTrue("Video sample timestamps must increase: previous=$previousVideoPtsUs current=$ptsUs", previousVideoPtsUs < 0L || ptsUs > previousVideoPtsUs)
+                            if (videoFirstPtsUs < 0L) videoFirstPtsUs = ptsUs
+                            videoLastPtsUs = ptsUs
+                            previousVideoPtsUs = ptsUs
+                            videoSamples++
+                        }
+                        if (mime == MediaFormat.MIMETYPE_AUDIO_AAC) {
+                            assertTrue("Audio sample timestamps must increase: previous=$previousAudioPtsUs current=$ptsUs", previousAudioPtsUs < 0L || ptsUs > previousAudioPtsUs)
+                            if (audioFirstPtsUs < 0L) audioFirstPtsUs = ptsUs
+                            audioLastPtsUs = ptsUs
+                            previousAudioPtsUs = ptsUs
+                            audioSamples++
+                        }
                         extractor.advance()
                     }
                     extractor.unselectTrack(track)
@@ -83,6 +168,18 @@ class NativeRenderPipelineInstrumentedTest {
                 }
                 assertTrue("MP4 video track contains no samples", videoSamples > 0)
                 assertTrue("MP4 audio track contains no samples", audioSamples > 0)
+                assertTrue("Video duration metadata missing or too short: $videoDurationUs", videoDurationUs >= 900_000L)
+                assertTrue("Audio duration metadata missing or too short: $audioDurationUs", audioDurationUs >= 900_000L)
+                assertTrue("Video duration differs from the 1-second project: $videoDurationUs", kotlin.math.abs(videoDurationUs - 1_000_000L) <= 250_000L)
+                assertTrue("Audio duration differs from the 1-second project: $audioDurationUs", kotlin.math.abs(audioDurationUs - 1_000_000L) <= 250_000L)
+                assertTrue("Video must begin at project time zero: $videoFirstPtsUs", videoFirstPtsUs in 0L..100_000L)
+                assertTrue("Audio must begin in sync with video: $audioFirstPtsUs", audioFirstPtsUs in 0L..100_000L)
+                assertTrue("Video sample timestamps are not increasing", videoLastPtsUs > videoFirstPtsUs)
+                assertTrue("Audio sample timestamps are not increasing", audioLastPtsUs > audioFirstPtsUs)
+                assertTrue(
+                    "Audio/video end timestamps drift by more than 250 ms: video=$videoLastPtsUs audio=$audioLastPtsUs",
+                    kotlin.math.abs(videoLastPtsUs - audioLastPtsUs) <= 250_000L
+                )
             } finally {
                 extractor.release()
             }
