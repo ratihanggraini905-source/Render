@@ -6,6 +6,7 @@ on:
       - main
       - fix/fast-render-functional-audit
       - test/full-tools-functional-audit
+      - feature/frame-locked-render-preflight
   pull_request:
     branches:
       - main
