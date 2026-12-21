@@ -213,6 +213,26 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun getNativeEncoderCapabilities(callbackId: String) {
+            val safeCallbackId = callbackId.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(64)
+            if (safeCallbackId.isBlank()) return
+            val payload = try {
+                NativeEncoderCapabilities.inspect().toString()
+            } catch (error: Exception) {
+                org.json.JSONObject()
+                    .put("supported", false)
+                    .put("reason", error.message ?: "Pemeriksaan encoder gagal")
+                    .toString()
+            }
+            webViewRef?.post {
+                webViewRef?.evaluateJavascript(
+                    "window.onNativeEncoderCapabilities && window.onNativeEncoderCapabilities('$safeCallbackId', $payload);",
+                    null
+                )
+            }
+        }
+
+        @JavascriptInterface
         fun startNativeRender(duration: Float, fps: Int, bitrateMbps: Float) {
             runOnUiThread {
                 webViewRef?.evaluateJavascript(
