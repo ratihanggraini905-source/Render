@@ -30,6 +30,7 @@ const required = [
   'function syncVideoLayers(', 'syncVideoLayers(state.currentTime, state.isPlaying)',
   'function waitForRenderMediaReady(', 'async function seekTimelineVideos(',
   'waitForNativeCallback(\'submitNativeFrame\'', 'waitForNativeCallback(\'finishNativeRender\'',
+  'async function sampleTimelineAudio(', 'audioEngine.offlineFreqData = null',
   'projectTime = state.currentTime',
   'item.duration = v.duration',
   'btnImportVideo', 'btnImportImage', 'btnImportAudio', 'btnToggleMic',
