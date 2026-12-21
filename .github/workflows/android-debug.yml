@@ -66,14 +66,24 @@ jobs:
           ANDROID_I_WANT_MY_TCG: yes
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
-          api-level: 30
-          target: default
+          api-level: 35
+          target: google_apis
           arch: x86_64
           profile: pixel_2
-          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 3072 -cores 3
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -gpu swiftshader_indirect -memory 4096 -cores 2
           disable-animations: true
-          emulator-boot-timeout: 480
-          script: timeout 900s gradle :app:connectedDebugAndroidTest --no-daemon --stacktrace
+          emulator-boot-timeout: 900
+          script: |
+            adb wait-for-device
+            ready=0; for attempt in $(seq 1 150); do if adb shell cmd package list packages >/dev/null 2>&1; then ready=1; break; fi; sleep 2; done; test "$ready" -eq 1
+            adb shell settings put global window_animation_scale 0
+            adb shell settings put global transition_animation_scale 0
+            adb shell settings put global animator_duration_scale 0
+            # Prevent slow package-verifier checks from timing out test APK installation.
+            adb shell settings put global package_verifier_enable 0 || true
+            adb shell settings put global verifier_verify_adb_installs 0 || true
+            adb shell settings put global package_verifier_include_adb 0 || true
+            timeout 900s gradle :app:connectedDebugAndroidTest --no-daemon --stacktrace
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
