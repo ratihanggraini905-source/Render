@@ -337,18 +337,18 @@
         <button type="button" id="btnImportVideo" class="dark-btn rounded-xl py-2.5 px-1 flex flex-col items-center justify-center gap-1 cursor-pointer text-[10px]">
           <i class="fa-solid fa-video text-[#fbe89e] text-sm"></i>
           <span>Import Video</span>
-          <input id="inputVideo" type="file" accept="video/*" multiple class="hidden" />
         </button>
         <button type="button" id="btnImportImage" class="dark-btn rounded-xl py-2.5 px-1 flex flex-col items-center justify-center gap-1 cursor-pointer text-[10px]">
           <i class="fa-solid fa-image text-[#fbe89e] text-sm"></i>
           <span>Import Foto</span>
-          <input id="inputImage" type="file" accept="image/*" multiple class="hidden" />
         </button>
         <button type="button" id="btnImportAudio" class="dark-btn rounded-xl py-2.5 px-1 flex flex-col items-center justify-center gap-1 cursor-pointer text-[10px]">
           <i class="fa-solid fa-music text-[#fbe89e] text-sm"></i>
           <span>Import Musik</span>
-          <input id="inputAudio" type="file" accept="audio/*" multiple class="hidden" />
         </button>
+        <input id="inputVideo" type="file" accept="video/*" multiple class="hidden" />
+        <input id="inputImage" type="file" accept="image/*" multiple class="hidden" />
+        <input id="inputAudio" type="file" accept="audio/*" multiple class="hidden" />
       </div>
 
       <div class="dark-card rounded-xl p-2.5 space-y-2 text-[10px]">
@@ -414,6 +414,22 @@
               <option value="peaks">Mountain Peaks</option>
               <option value="dotswave">Dots Wave</option>
               <option value="crossburst">Cross Compass</option>
+              <option value="spiral">Spiral Galaxy</option>
+              <option value="orbit">Orbit Rings</option>
+              <option value="oscilloscope">Oscilloscope Trace</option>
+              <option value="petals">Audio Petals</option>
+              <option value="wavefield">Wave Field</option>
+              <option value="circularDots">Orbit Dots</option>
+              <option value="staircase">Stepped Spectrum</option>
+              <option value="comet">Comet Trails</option>
+              <option value="equalizer3d">3D Equalizer</option>
+              <option value="trianglePulse">Triangle Pulse</option>
+              <option value="radialClock">Radial Clock</option>
+              <option value="sunrise">Sunrise Fan</option>
+              <option value="helixOrbit">Helix Orbit</option>
+              <option value="pulseGrid">Pulse Grid</option>
+              <option value="ripple">Concentric Ripple</option>
+              <option value="fan">Spectrum Fan</option>
             </select>
           </div>
           <div>
@@ -442,13 +458,24 @@
           <button id="btnVizBarsPlus" type="button" class="dark-btn w-9 h-9 rounded-lg flex items-center justify-center text-sm font-bold text-[#fbe89e]" aria-label="Tambah jumlah batang">+</button>
         </div>
         <div class="flex items-center gap-2"><span class="w-16 text-muted-gold">Jumlah Bar</span><input id="vizBars" type="range" min="8" max="192" step="1" value="48" class="flex-1" /><span id="vizBarsVal" class="w-8 text-right font-mono">48</span></div>
-        <div class="flex items-center gap-2"><span class="w-16 text-muted-gold">Glow</span><input id="vizGlow" type="range" min="0" max="24" step="1" value="12" class="flex-1" /><span id="vizGlowVal" class="w-8 text-right font-mono">12</span></div>
+        <div class="flex items-center gap-2"><span class="w-16 text-muted-gold">Glow</span><input id="vizGlow" type="range" min="0" max="12" step="1" value="4" class="flex-1" /><span id="vizGlowVal" class="w-8 text-right font-mono">4</span></div>
         <div class="flex items-center gap-2"><span class="w-16 text-muted-gold">Skala</span><input id="vizScale" type="range" min="0.4" max="2.5" step="0.05" value="1" class="flex-1" /><span id="vizScaleVal" class="w-8 text-right font-mono">1</span></div>
         <div class="flex items-center gap-2"><span class="w-16 text-muted-gold">Posisi Y</span><input id="vizY" type="range" min="10" max="95" step="1" value="55" class="flex-1" /><span id="vizYVal" class="w-8 text-right font-mono">55%</span></div>
         <div class="flex items-center justify-between pt-1">
           <span class="text-muted-gold">Transformasi Sentuh</span>
           <button id="btnResetVizTransform" type="button" class="dark-btn px-2.5 py-1 rounded-lg text-[10px] text-[#fbe89e]">Reset Posisi / Skala / Rotasi</button>
         </div>
+      </div>
+
+      <div class="dark-card rounded-xl p-2.5 space-y-2 text-[10px]">
+        <div class="flex items-center justify-between"><span class="font-semibold text-white">Overlay Visualizer • 4 Elemen</span><button id="btnClearVizOverlay" type="button" class="dark-btn px-2 py-1 rounded-lg text-[9px] text-[#fbe89e]">Nonaktif</button></div>
+        <div class="grid grid-cols-5 gap-1.5" id="vizOverlayGrid">
+          <button type="button" class="viz-overlay-pick dark-btn py-2 rounded-lg text-[10px] font-semibold" data-overlay="1" aria-pressed="false">01</button>
+          <button type="button" class="viz-overlay-pick dark-btn py-2 rounded-lg text-[10px] font-semibold" data-overlay="2" aria-pressed="false">02</button>
+          <button type="button" class="viz-overlay-pick dark-btn py-2 rounded-lg text-[10px] font-semibold" data-overlay="3" aria-pressed="false">03</button>
+          <button type="button" class="viz-overlay-pick dark-btn py-2 rounded-lg text-[10px] font-semibold" data-overlay="4" aria-pressed="false">04</button>
+        </div>
+        <div class="text-[9px] text-muted-gold">Pilih satu elemen untuk ditumpuk di atas visualizer utama. Posisi dan skala mengikuti kontrol visualizer.</div>
       </div>
 
       <div class="dark-card rounded-xl p-2.5 space-y-1.5">
@@ -567,7 +594,7 @@
             </div>
             <div>
               <label class="text-muted-gold font-semibold block mb-0.5">Encoder</label>
-              <select id="renderVideoEncoder" class="w-full rounded px-1.5 py-1 text-[10px]"><option value="h264" selected>H.264</option><option value="h265">H.265</option></select>
+              <select id="renderVideoEncoder" class="w-full rounded px-1.5 py-1 text-[10px]"><option value="h264" selected>H.264 (didukung bila tersedia)</option></select>
             </div>
           </div>
           <div>
@@ -619,7 +646,7 @@
             </div>
             <div>
               <label class="text-muted-gold font-semibold block mb-0.5">Hardware Accel</label>
-              <select id="renderHwAccel" class="w-full rounded px-1.5 py-1 text-[10px]"><option value="auto" selected>Auto (GPU)</option><option value="off">Software</option></select>
+              <select id="renderHwAccel" class="w-full rounded px-1.5 py-1 text-[10px]"><option value="auto" selected>Otomatis oleh WebView</option></select>
             </div>
           </div>
           <div>
@@ -686,6 +713,7 @@
       '3:4': 3 / 4
     };
 
+    let isTimelineSeeking = false;
     const state = {
       aspect: '9:16',
       isPlaying: false,
@@ -700,17 +728,18 @@
       isRendering: false,
       renderCancelled: false,
       viz: {
-        enabled: true,
+        enabled: false,
         selected: false,
         preset: 0,
         mode: 'bars',
+        overlayMode: 0,
         colorMode: 'rgb',
         customColor: '#00ffcc',
         animate: true,
         sens: 1.0,
         smooth: 0.78,
         bars: 48,
-        glow: 12,
+        glow: 4,
         scale: 1.0,
         thick: 0.88,
         x: 50,
@@ -875,8 +904,8 @@
     window.addMediaFromAndroid = function(id, type, name, dataUrl, duration) {
       if (type === 'image') {
         const img = new Image();
-        img.onload = () => drawFrame();
-        img.onerror = () => showToast('Gagal membaca gambar. Periksa izin akses file.');
+        img.onload = () => { drawFrame(); showToast('Foto berhasil dimuat ke editor.'); };
+        img.onerror = () => showToast('Gagal membaca gambar. Periksa izin file atau format gambar.');
         img.src = dataUrl;
         const item = { id: id || nextId('img'), type: 'image', name: name || 'Image', url: dataUrl, el: img, duration: duration || 5 };
         state.mediaLibrary.push(item);
@@ -888,43 +917,52 @@
         v.muted = true;
         v.playsInline = true;
         v.preload = 'metadata';
-        v.onerror = () => showToast('Gagal membaca video. Format mungkin tidak didukung perangkat.');
+        v.onerror = () => showToast('Gagal membaca video. Periksa izin file atau format video.');
         const item = { id: id || nextId('vid'), type: 'video', name: name || 'Video', url: dataUrl, el: v, duration: duration || 10 };
         state.mediaLibrary.push(item);
         mediaRegistry.set(item.id, item);
         v.onloadedmetadata = () => {
           if (Number.isFinite(v.duration) && v.duration > 0) {
-            item.duration = Math.ceil(v.duration);
+            item.duration = v.duration;
             const layer = state.layers.find(x => x.mediaId === item.id);
-            if (layer) { layer.duration = item.duration; renderLayerList(); }
+            if (layer) { layer.duration = v.duration; renderLayerList(); }
           }
         };
-        v.onloadeddata = () => { try { if (v.currentTime === 0) v.currentTime = 0.01; } catch (e) {} drawFrame(); };
+        v.onloadeddata = () => { try { if (v.currentTime === 0) v.currentTime = 0.01; } catch (e) {} drawFrame(); showToast('Video berhasil dimuat ke editor.'); };
         window.useMediaItem(item.id);
+        v.load();
       } else if (type === 'audio') {
         const a = new Audio();
-        a.src = dataUrl;
         a.preload = 'metadata';
-        a.onerror = () => showToast('Gagal membaca audio. Format mungkin tidak didukung perangkat.');
+        a.crossOrigin = 'anonymous';
+        a.onerror = () => showToast('Gagal membaca audio. Periksa izin file atau format audio.');
+        a.src = dataUrl;
         const item = { id: id || nextId('aud'), type: 'audio', name: name || 'Audio', url: dataUrl, el: a, duration: duration || 0 };
         state.mediaLibrary.push(item);
         mediaRegistry.set(item.id, item);
         a.onloadedmetadata = () => {
           if (isFinite(a.duration) && a.duration > 0) {
-            item.duration = Math.ceil(a.duration);
+            item.duration = a.duration;
             if (state.activeAudioId === item.id) {
-              state.duration = item.duration;
+              // The active audio file is the single source of truth for project duration.
+              state.duration = a.duration;
               state.currentTime = 0;
-              document.getElementById('timelineScrubber').max = state.duration;
-              document.getElementById('durationInput').value = state.duration;
-              document.getElementById('timelinePosText').textContent = `00:00 / ${fmtTime(state.duration)}`;
+              const scrubber = document.getElementById('timelineScrubber');
+              scrubber.min = '0';
+              scrubber.max = String(a.duration);
+              scrubber.step = '0.01';
+              scrubber.value = '0';
+              document.getElementById('durationInput').value = Math.ceil(a.duration);
+              document.getElementById('timelinePosText').textContent = `00:00 / ${fmtTime(Math.ceil(state.duration))}`;
+              document.getElementById('timeDisplay').textContent = `00:00 / ${fmtTime(Math.ceil(state.duration))}`;
             }
           }
         };
         window.useMediaItem(item.id);
+        a.load();
       }
       renderMediaList();
-      showToast(`Berhasil import: ${name}`);
+      if (type === 'audio') showToast(`Audio ditambahkan: ${name}`);
     };
 
     function showToast(msg) {
@@ -1046,62 +1084,230 @@
 
     function drawVisualizer(targetCtx, cw, ch, fastMode = false) {
       if (!state.viz.enabled) return;
-      const data = audioEngine.getFreq();
-      const count = state.viz.bars;
-      const barAreaW = cw * 0.90 * state.viz.scale;
-      const startX = -barAreaW / 2;
-      const centerX = cw * ((state.viz.x ?? 50) / 100);
-      const centerY = ch * ((state.viz.y ?? 55) / 100);
-      const step = barAreaW / count;
-      const bw = Math.max(2.0, Math.min(step * 0.90, step * Math.min(0.95, state.viz.thick * 1.4)));
-      const rad = ((state.viz.rotation || 0) * Math.PI) / 180;
-
-      if (!Array.isArray(state.viz.barValues) || state.viz.barValues.length !== count) {
-        state.viz.barValues = new Array(count).fill(0.15);
-      }
-
-      const len = data ? data.length : 0;
-      targetCtx.save();
-      targetCtx.translate(centerX, centerY);
-      targetCtx.rotate(rad);
-
-      const sens = (state.viz.sens || 1.5) * 1.8;
-      const glowVal = state.viz.glow || 15;
-
-      for (let i = 0; i < count; i++) {
-        // Map frequency bins: bass heavy in center/left, treble on right, or symmetric
-        const binIndex = Math.floor((i / count) * (len * 0.7));
-        const raw = data && len > 0 ? (data[binIndex] || 0) / 255 : (0.2 + Math.sin(Date.now() * 0.006 + i * 0.35) * 0.18);
-        
-        // Enhance bass & beat punch
-        const bassBoost = i < count * 0.25 ? 1.35 : 1.0;
-        const targetVal = Math.min(1.0, raw * sens * bassBoost);
-
-        let current = state.viz.barValues[i] || 0.15;
-        if (targetVal > current) {
-          current += (targetVal - current) * 0.75; // super fast attack on beat
-        } else {
-          current += (targetVal - current) * 0.28; // fast decay
+      const data=audioEngine.getFreq(),count=Math.max(8,Math.min(192,Number(state.viz.bars)||48));
+      const mode=state.viz.mode||'bars',cx=cw*((state.viz.x??50)/100),cy=ch*((state.viz.y??55)/100);
+      const width=cw*.88*(state.viz.scale||1),step=width/count,len=data?data.length:0;
+      const sensitivity=(state.viz.sens||1.5)*1.8,glow=Number(state.viz.glow)||0,now=Date.now()*.001;
+      if(!Array.isArray(state.viz.barValues)||state.viz.barValues.length!==count)state.viz.barValues=new Array(count).fill(.12);
+      if(!Array.isArray(state.viz.barPeaks)||state.viz.barPeaks.length!==count)state.viz.barPeaks=new Array(count).fill(.035);
+      const values=Array.from({length:count},(_,i)=>{
+        // Assign each bar its own contiguous FFT band so the rightmost bar receives the highest bins.
+        const start=len?Math.min(len-1,Math.floor(i*len/count)):0;
+        const end=len?Math.min(len-1,Math.max(start,Math.floor((i+1)*len/count)-1)):0;
+        let raw=0;
+        if(data&&len){
+          for(let b=start;b<=end;b++) raw=Math.max(raw,(data[b]||0)/255);
+          // Per-band peak tracking (fast attack, slow release) compensates for naturally quieter treble bins.
+          const oldPeak=Number.isFinite(state.viz.barPeaks[i])?state.viz.barPeaks[i]:.035;
+          const bandPeak=Math.max(raw,oldPeak*.985,.035);
+          state.viz.barPeaks[i]=bandPeak;
+          const normalized=raw/Math.max(.045,bandPeak*.72);
+          raw=Math.sqrt(Math.max(0,Math.min(1,normalized)));
+        }else{
+          raw=.16+(Math.sin(now*2.1+i*.31)+1)*.16;
+          state.viz.barPeaks[i]=Math.max(raw,state.viz.barPeaks[i]*.985,.035);
         }
-        state.viz.barValues[i] = current;
-
-        const h = Math.max(5, current * ch * 0.48 * state.viz.scale);
-        const x = startX + i * step;
-        const hue = (((i / count) * 320 + (Date.now() * 0.025)) % 360);
-
-        targetCtx.shadowBlur = glowVal;
-        targetCtx.shadowColor = state.viz.colorMode === 'gold' ? '#d4af37' : state.viz.colorMode === 'custom' ? state.viz.customColor : `hsl(${hue}, 100%, 60%)`;
-        
-        targetCtx.fillStyle = state.viz.colorMode === 'gold' ? '#d4af37' : state.viz.colorMode === 'custom' ? state.viz.customColor : `hsl(${hue}, 100%, 55%)`;
-        
-        // Draw main bar
-        targetCtx.fillRect(x, -h, bw, h);
-
-        // Top cap glow highlight
-        targetCtx.fillStyle = '#ffffff';
-        targetCtx.fillRect(x, -h - 2, bw, 2);
+        const target=Math.max(.035,Math.min(1,raw*sensitivity));
+        const previous=Number.isFinite(state.viz.barValues[i])?state.viz.barValues[i]:.12;
+        const smoothing=Number(state.viz.smooth??.72);
+        state.viz.barValues[i]=previous+(target-previous)*Math.max(.12,1-smoothing);
+        return state.viz.barValues[i];
+      });
+      const color=i=>state.viz.colorMode==='gold'?'#d4af37':state.viz.colorMode==='custom'?state.viz.customColor:'hsl('+((i/count*320+now*22)%360)+',100%,60%)';
+      const radius=Math.min(cw,ch)*.19,barW=Math.max(2,step*.72),point=(r,a)=>({x:Math.cos(a)*r,y:Math.sin(a)*r});
+      targetCtx.save();targetCtx.translate(cx,cy);targetCtx.rotate((state.viz.rotation||0)*Math.PI/180);targetCtx.shadowBlur=fastMode?0:Math.min(6,glow*.35);
+      if(mode==='line'||mode==='dualwave'||mode==='ribbon'){
+        const waves=mode==='dualwave'?2:1;
+        for(let w=0;w<waves;w++){targetCtx.beginPath();for(let i=0;i<count;i++){const x=-width/2+i*step,y=(mode==='dualwave'?(w===0?-1:1):1)*values[i]*ch*.34*Math.sin(i/count*Math.PI*5+now*2+w*Math.PI);if(i===0)targetCtx.moveTo(x,y);else targetCtx.lineTo(x,y);}targetCtx.strokeStyle=color(w*count/2);targetCtx.lineWidth=mode==='ribbon'?Math.max(5,ch*.018):3.2;targetCtx.lineCap='round';targetCtx.stroke();if(mode==='ribbon'){targetCtx.globalAlpha=.18;targetCtx.lineTo(width/2,0);targetCtx.lineTo(-width/2,0);targetCtx.closePath();targetCtx.fillStyle=color(2);targetCtx.fill();targetCtx.globalAlpha=1;}}
+      }else if(mode==='circlewave'){
+        targetCtx.beginPath();for(let i=0;i<=count;i++){const a=i/count*Math.PI*2,p=point(radius+values[i%count]*ch*.17,a);if(i===0)targetCtx.moveTo(p.x,p.y);else targetCtx.lineTo(p.x,p.y);}targetCtx.closePath();targetCtx.strokeStyle=color(3);targetCtx.lineWidth=4;targetCtx.stroke();
+      }else if(mode==='circle'){
+        for(let i=0;i<count;i++){const a=i/count*Math.PI*2,r=radius+values[i]*ch*.2,p=point(r,a);targetCtx.beginPath();targetCtx.arc(p.x,p.y,2+values[i]*4,0,Math.PI*2);targetCtx.fillStyle=color(i);targetCtx.fill();}targetCtx.beginPath();targetCtx.arc(0,0,radius,0,Math.PI*2);targetCtx.strokeStyle='rgba(180,190,205,.28)';targetCtx.lineWidth=1.5;targetCtx.stroke();
+      }else if(mode==='ring'){
+        targetCtx.beginPath();targetCtx.arc(0,0,radius,0,Math.PI*2);targetCtx.strokeStyle=color(0);targetCtx.lineWidth=5;targetCtx.stroke();
+        for(let i=0;i<count;i++){const a=i/count*Math.PI*2,p1=point(radius,a),p2=point(radius+values[i]*ch*.25,a);targetCtx.beginPath();targetCtx.moveTo(p1.x,p1.y);targetCtx.lineTo(p2.x,p2.y);targetCtx.strokeStyle=color(i);targetCtx.lineWidth=barW;targetCtx.stroke();}
+      }else if(mode==='radial'){
+        for(let layer=0;layer<3;layer++){targetCtx.beginPath();for(let i=0;i<=count;i++){const a=i/count*Math.PI*2,idx=i%count,r=radius*(.42+layer*.22)+values[idx]*ch*(.035+layer*.018),p=point(r,a);if(i===0)targetCtx.moveTo(p.x,p.y);else targetCtx.lineTo(p.x,p.y);}targetCtx.closePath();targetCtx.strokeStyle=color(layer*count/3);targetCtx.globalAlpha=.45+layer*.2;targetCtx.lineWidth=1.6;targetCtx.stroke();}targetCtx.globalAlpha=1;
+      }else if(mode==='starburst'||mode==='crossburst'){
+        for(let i=0;i<count;i++){const a=i/count*Math.PI*2,inner=mode==='radial'?radius*.35:radius*.62,outer=inner+values[i]*ch*(mode==='starburst'?.32:.24),p1=point(inner,a),p2=point(outer,a);targetCtx.beginPath();targetCtx.moveTo(p1.x,p1.y);targetCtx.lineTo(p2.x,p2.y);targetCtx.strokeStyle=color(i);targetCtx.lineWidth=mode==='crossburst'?Math.max(2,barW*.65):barW;targetCtx.stroke();if(mode==='crossburst'){const q=point(outer,a+Math.PI/2);targetCtx.beginPath();targetCtx.moveTo(p2.x,p2.y);targetCtx.lineTo(q.x,q.y);targetCtx.stroke();}}
+      }else if(mode==='particles'||mode==='dotswave'){
+        for(let i=0;i<count;i++){const x=-width/2+i*step,y=mode==='dotswave'?Math.sin(i*.22+now*2)*values[i]*ch*.32:Math.sin(i*2.4+now*3)*ch*.18+Math.cos(i*.7+now)*values[i]*ch*.24,r=mode==='particles'?2+values[i]*7:2+values[i]*4;targetCtx.beginPath();targetCtx.arc(x,y,r,0,Math.PI*2);targetCtx.fillStyle=color(i);targetCtx.fill();if(mode==='particles'&&i%3===0){targetCtx.beginPath();targetCtx.arc(x,y,r*2.2,0,Math.PI*2);targetCtx.globalAlpha=.15;targetCtx.strokeStyle=color(i);targetCtx.stroke();targetCtx.globalAlpha=1;}}
+      }else if(mode==='arc'){
+        targetCtx.lineWidth=Math.max(5,ch*.025);targetCtx.lineCap='round';targetCtx.beginPath();targetCtx.arc(0,0,radius*1.2,Math.PI*.75,Math.PI*2.25);targetCtx.strokeStyle='rgba(180,180,180,.22)';targetCtx.stroke();
+        for(let i=0;i<count;i++){const a=Math.PI*.75+i/(count-1)*Math.PI*1.5,p1=point(radius*1.2,a),p2=point(radius*1.2+values[i]*ch*.13,a);targetCtx.beginPath();targetCtx.moveTo(p1.x,p1.y);targetCtx.lineTo(p2.x,p2.y);targetCtx.strokeStyle=color(i);targetCtx.lineWidth=3;targetCtx.stroke();}
+      }else if(mode==='radar'){
+        targetCtx.strokeStyle='rgba(120,220,160,.35)';targetCtx.lineWidth=1;for(let r=radius*.45;r<=radius*1.35;r+=radius*.45){targetCtx.beginPath();targetCtx.arc(0,0,r,0,Math.PI*2);targetCtx.stroke();}
+        targetCtx.rotate(now*.8);targetCtx.beginPath();targetCtx.moveTo(0,0);targetCtx.lineTo(radius*1.45,0);targetCtx.strokeStyle='#55ff9a';targetCtx.lineWidth=3;targetCtx.stroke();
+        for(let i=0;i<count;i++){const p=point(radius*1.25*values[i],i/count*Math.PI*2);targetCtx.fillStyle=color(i);targetCtx.globalAlpha=.35+values[i]*.65;targetCtx.beginPath();targetCtx.arc(p.x,p.y,2+values[i]*4,0,Math.PI*2);targetCtx.fill();}targetCtx.globalAlpha=1;
+      }else if(mode==='helix'){
+        for(let i=0;i<count;i++){const x=-width/2+i*step,phase=i*.24+now*2;for(let strand=0;strand<2;strand++){const y=Math.sin(phase+strand*Math.PI)*ch*.2*values[i];targetCtx.beginPath();targetCtx.arc(x,y,2.5+values[i]*3,0,Math.PI*2);targetCtx.fillStyle=color(i+strand*count/2);targetCtx.fill();}if(i%3===0){targetCtx.beginPath();targetCtx.moveTo(x,Math.sin(phase)*ch*.2*values[i]);targetCtx.lineTo(x,Math.sin(phase+Math.PI)*ch*.2*values[i]);targetCtx.strokeStyle=color(i);targetCtx.globalAlpha=.45;targetCtx.stroke();targetCtx.globalAlpha=1;}}
+      }else if(mode==='tunnel'){
+        for(let i=0;i<Math.min(count,48);i++){const r=radius*(.25+i/48*1.2),pulse=1+values[i%count]*.22;targetCtx.save();targetCtx.rotate(now*.25+i*.11);targetCtx.strokeStyle=color(i);targetCtx.lineWidth=2+values[i%count]*3;targetCtx.globalAlpha=.25+i/60;targetCtx.strokeRect(-r*pulse,-r*pulse,r*2*pulse,r*2*pulse);targetCtx.restore();}targetCtx.globalAlpha=1;
+      }else if(mode==='hourglass'){
+        for(let i=0;i<count;i++){const x=-width/2+i*step,h=values[i]*ch*.35;targetCtx.beginPath();targetCtx.moveTo(x,-h);targetCtx.lineTo(x+barW/2,0);targetCtx.lineTo(x,h);targetCtx.lineTo(x+barW,0);targetCtx.closePath();targetCtx.fillStyle=color(i);targetCtx.fill();}
+      }else if(mode==='diamond'){
+        for(let i=0;i<count;i++){const a=i/count*Math.PI*2,r=radius+values[i]*ch*.18,p=[point(r,a),point(r*.82,a+.08),point(r*.64,a),point(r*.82,a-.08)];targetCtx.beginPath();targetCtx.moveTo(p[0].x,p[0].y);for(let k=1;k<p.length;k++)targetCtx.lineTo(p[k].x,p[k].y);targetCtx.closePath();targetCtx.strokeStyle=color(i);targetCtx.lineWidth=2+values[i]*3;targetCtx.stroke();}
+      }else if(mode==='geometric'||mode==='peaks'){
+        for(let i=0;i<count;i++){const x=-width/2+i*step,h=values[i]*ch*.38;targetCtx.beginPath();targetCtx.moveTo(x,0);targetCtx.lineTo(x+step/2,-h);targetCtx.lineTo(x+step,0);if(mode==='geometric'){targetCtx.lineTo(x+step/2,h*.28);targetCtx.closePath();targetCtx.strokeStyle=color(i);targetCtx.lineWidth=2;targetCtx.stroke();}else{targetCtx.closePath();targetCtx.fillStyle=color(i);targetCtx.fill();}}
+      }else if(mode==='matrix'||mode==='eqled'){
+        const rows=mode==='matrix'?12:9,cellW=width/count,cellH=Math.max(3,ch*.018);for(let i=0;i<count;i++){const active=Math.max(1,Math.round(values[i]*rows));for(let j=0;j<active;j++){targetCtx.fillStyle=color(i+j);targetCtx.globalAlpha=.55+j/rows*.45;targetCtx.fillRect(-width/2+i*cellW,-j*(cellH+3),cellW*.68,cellH);}}targetCtx.globalAlpha=1;
+      }else if(mode==='spiral'){
+        // Continuous audio-reactive spiral with frequency-driven radius.
+        targetCtx.beginPath();
+        for(let i=0;i<count*3;i++){const k=i/(count*3-1),idx=i%count,a=k*Math.PI*6+now*.8,r=radius*(.08+k*.92)+values[idx]*ch*.055,p=point(r,a);if(i===0)targetCtx.moveTo(p.x,p.y);else targetCtx.lineTo(p.x,p.y);}
+        targetCtx.strokeStyle=color(4);targetCtx.lineWidth=Math.max(1.5,barW*.55);targetCtx.stroke();
+      }else if(mode==='orbit'){
+        for(let ring=0;ring<3;ring++){const rr=radius*(.42+ring*.34);targetCtx.beginPath();targetCtx.arc(0,0,rr,0,Math.PI*2);targetCtx.strokeStyle='rgba(150,170,190,.28)';targetCtx.lineWidth=1;targetCtx.stroke();for(let i=0;i<12;i++){const a=i/12*Math.PI*2+now*(ring%2?-.45:.45),p=point(rr+values[(i*3+ring)%count]*ch*.045,a);targetCtx.beginPath();targetCtx.arc(p.x,p.y,2.5+values[(i*3+ring)%count]*5,0,Math.PI*2);targetCtx.fillStyle=color(i*count/12+ring*4);targetCtx.fill();}}
+      }else if(mode==='oscilloscope'){
+        targetCtx.strokeStyle='rgba(120,150,180,.22)';targetCtx.lineWidth=1;for(let g=-2;g<=2;g++){targetCtx.beginPath();targetCtx.moveTo(-width/2,g*ch*.09);targetCtx.lineTo(width/2,g*ch*.09);targetCtx.stroke();}
+        targetCtx.beginPath();for(let i=0;i<count;i++){const x=-width/2+i*step,y=Math.sin(i*.38+now*3)*values[i]*ch*.3+Math.sin(i*.11-now)*ch*.025;if(i===0)targetCtx.moveTo(x,y);else targetCtx.lineTo(x,y);}targetCtx.strokeStyle=color(8);targetCtx.lineWidth=2.5;targetCtx.stroke();
+      }else if(mode==='petals'){
+        for(let i=0;i<Math.min(count,72);i++){const a=i/Math.min(count,72)*Math.PI*2,rr=radius*(.34+values[i%count]*.12);targetCtx.save();targetCtx.rotate(a);targetCtx.beginPath();targetCtx.ellipse(0,-rr,Math.max(3,barW*.72),ch*(.045+values[i%count]*.11),0,0,Math.PI*2);targetCtx.fillStyle=color(i);targetCtx.globalAlpha=.72;targetCtx.fill();targetCtx.restore();}targetCtx.globalAlpha=1;
+      }else if(mode==='wavefield'){
+        for(let row=0;row<5;row++){targetCtx.beginPath();for(let i=0;i<count;i++){const x=-width/2+i*step,y=(row-2)*ch*.075+Math.sin(i*.19+now*2+row*.55)*values[i]*ch*.11;if(i===0)targetCtx.moveTo(x,y);else targetCtx.lineTo(x,y);}targetCtx.strokeStyle=color(row*count/5);targetCtx.globalAlpha=.48+row*.1;targetCtx.lineWidth=1.7;targetCtx.stroke();}targetCtx.globalAlpha=1;
+      }else if(mode==='circularDots'){
+        for(let ring=0;ring<4;ring++){const n=12+ring*8,rr=radius*(.35+ring*.23);for(let i=0;i<n;i++){const a=i/n*Math.PI*2+now*(ring%2?-.18:.18),v=values[(i*count/n|0)%count],p=point(rr+v*ch*.035,a);targetCtx.beginPath();targetCtx.arc(p.x,p.y,1.8+v*3.2,0,Math.PI*2);targetCtx.fillStyle=color(i*count/n+ring*7);targetCtx.fill();}}
+      }else if(mode==='staircase'){
+        targetCtx.beginPath();targetCtx.moveTo(-width/2,0);for(let i=0;i<count;i++){const x=-width/2+i*step,h=values[i]*ch*.36;targetCtx.lineTo(x,-h);targetCtx.lineTo(x+step,-h);}targetCtx.lineTo(width/2,0);targetCtx.strokeStyle=color(12);targetCtx.lineWidth=Math.max(2,barW*.7);targetCtx.lineJoin='bevel';targetCtx.stroke();
+      }else if(mode==='comet'){
+        for(let i=0;i<count;i++){const a=i/count*Math.PI*2+now*.35,r=radius*(.25+values[i]*.75),p=point(r,a),tail=point(r*.78,a-.18);targetCtx.beginPath();targetCtx.moveTo(tail.x,tail.y);targetCtx.lineTo(p.x,p.y);targetCtx.strokeStyle=color(i);targetCtx.lineWidth=1.5+values[i]*4;targetCtx.stroke();targetCtx.beginPath();targetCtx.arc(p.x,p.y,1.5+values[i]*3,0,Math.PI*2);targetCtx.fillStyle=color(i);targetCtx.fill();}
+      }else if(mode==='equalizer3d'){
+        for(let i=0;i<count;i++){const x=-width/2+i*step,h=values[i]*ch*.34,depth=Math.max(2,barW*.28);targetCtx.fillStyle=color(i);targetCtx.beginPath();targetCtx.moveTo(x,-h);targetCtx.lineTo(x+depth,-h-depth);targetCtx.lineTo(x+barW+depth,-h-depth);targetCtx.lineTo(x+barW,-h);targetCtx.closePath();targetCtx.fill();targetCtx.fillRect(x, -h, barW, h);targetCtx.globalAlpha=.55;targetCtx.beginPath();targetCtx.moveTo(x+barW,-h);targetCtx.lineTo(x+barW+depth,-h-depth);targetCtx.lineTo(x+barW+depth,0);targetCtx.lineTo(x+barW,0);targetCtx.closePath();targetCtx.fill();targetCtx.globalAlpha=1;}
+      }else if(mode==='trianglePulse'){
+        for(let i=0;i<count;i++){const x=-width/2+i*step,h=values[i]*ch*.34;targetCtx.beginPath();targetCtx.moveTo(x+barW/2,-h);targetCtx.lineTo(x+barW,0);targetCtx.lineTo(x,-0);targetCtx.closePath();targetCtx.fillStyle=color(i);targetCtx.fill();targetCtx.beginPath();targetCtx.moveTo(x+barW/2,h*.22);targetCtx.lineTo(x+barW,0);targetCtx.lineTo(x,h*.0);targetCtx.strokeStyle=color(i);targetCtx.lineWidth=1;targetCtx.stroke();}
+      }else if(mode==='radialClock'){
+        for(let i=0;i<count;i++){const a=i/count*Math.PI*2-Math.PI/2,inner=radius*.82,outer=inner+values[i]*ch*.22,p1=point(inner,a),p2=point(outer,a);targetCtx.beginPath();targetCtx.moveTo(p1.x,p1.y);targetCtx.lineTo(p2.x,p2.y);targetCtx.strokeStyle=color(i);targetCtx.lineWidth=i%4===0?3:1.5;targetCtx.stroke();}targetCtx.beginPath();targetCtx.arc(0,0,radius*.78,0,Math.PI*2);targetCtx.strokeStyle='rgba(190,200,210,.35)';targetCtx.lineWidth=1;targetCtx.stroke();
+      }else if(mode==='sunrise'){
+        for(let i=0;i<count;i++){const a=Math.PI+i/count*Math.PI,rr=radius*.18,outer=rr+values[i]*ch*.42,p1=point(rr,a),p2=point(outer,a);targetCtx.beginPath();targetCtx.moveTo(p1.x,p1.y);targetCtx.lineTo(p2.x,p2.y);targetCtx.strokeStyle=color(i);targetCtx.lineWidth=Math.max(2,barW*.65);targetCtx.stroke();}targetCtx.beginPath();targetCtx.arc(0,0,radius*.18,Math.PI,Math.PI*2);targetCtx.strokeStyle=color(2);targetCtx.lineWidth=3;targetCtx.stroke();
+      }else if(mode==='helixOrbit'){
+        for(let i=0;i<count*2;i++){const k=i/(count*2),a=k*Math.PI*4+now,rr=radius*(.25+k*.7),v=values[i%count],p=point(rr,a),q=point(rr,a+Math.PI);targetCtx.beginPath();targetCtx.arc(p.x,p.y,1.5+v*3,0,Math.PI*2);targetCtx.fillStyle=color(i);targetCtx.fill();targetCtx.beginPath();targetCtx.arc(q.x,q.y,1.5+v*3,0,Math.PI*2);targetCtx.fillStyle=color(i+count/2);targetCtx.fill();}
+      }else if(mode==='pulseGrid'){
+        const cols=Math.max(8,Math.min(16,Math.round(Math.sqrt(count)))),rows=Math.ceil(count/cols),cellW=width/cols,cellH=ch*.42/rows;for(let i=0;i<count;i++){const col=i%cols,row=Math.floor(i/cols),v=values[i],size=Math.max(2,Math.min(cellW*.8,cellH*1.5)*(0.35+v));targetCtx.save();targetCtx.translate(-width/2+col*cellW+cellW/2,-ch*.22+row*cellH+cellH/2);targetCtx.rotate((col-row)*.18+now*.15);targetCtx.fillStyle=color(i);targetCtx.globalAlpha=.45+v*.55;targetCtx.fillRect(-size/2,-size/2,size,size);targetCtx.restore();}targetCtx.globalAlpha=1;
+      }else if(mode==='ripple'){
+        for(let i=0;i<6;i++){const rr=radius*(.18+i*.16)+Math.sin(now*2-i*.55)*values[(i*7)%count]*ch*.025;targetCtx.beginPath();targetCtx.arc(0,0,rr,0,Math.PI*2);targetCtx.strokeStyle=color(i*count/6);targetCtx.globalAlpha=.3+values[(i*7)%count]*.7;targetCtx.lineWidth=1.5+values[(i*7)%count]*2.5;targetCtx.stroke();}targetCtx.globalAlpha=1;
+      }else if(mode==='fan'){
+        const blades=Math.min(count,32);for(let i=0;i<blades;i++){const a=Math.PI+i/(blades-1)*Math.PI,reach=radius*.35+values[i%count]*ch*.38,half=.035+values[i%count]*.045,p1=point(radius*.12,a-half),p2=point(reach,a),p3=point(radius*.12,a+half);targetCtx.beginPath();targetCtx.moveTo(p1.x,p1.y);targetCtx.quadraticCurveTo(p2.x,p2.y,p3.x,p3.y);targetCtx.lineTo(p1.x,p1.y);targetCtx.fillStyle=color(i);targetCtx.globalAlpha=.55;targetCtx.fill();targetCtx.globalAlpha=1;}
+      }else{
+        for(let i=0;i<count;i++){const h=Math.max(3,values[i]*ch*.42),x=-width/2+i*step;targetCtx.fillStyle=color(i);if(mode==='mirror'){targetCtx.fillRect(x,-h/2,barW,h);targetCtx.globalAlpha=.35;targetCtx.fillRect(x,h/2,barW,h*.65);targetCtx.globalAlpha=1;}else if(mode==='bottom'){targetCtx.fillRect(x,0,barW,h);}else{targetCtx.fillRect(x,-h,barW,h);}}
       }
       targetCtx.restore();
+    }
+
+    function drawVisualizerOverlay(targetCtx, cw, ch, fastMode = false) {
+      const mode = Number(state.viz.overlayMode) || 0;
+      if (!mode) return;
+      const freq = audioEngine.getFreq(), bins = 64, now = Date.now() * 0.001;
+      const energy = i => {
+        const v = freq && freq.length ? (freq[Math.floor(i / bins * freq.length)] || 0) / 255 : .12 + (Math.sin(now * 2.2 + i * .31) + 1) * .18;
+        return Math.max(.035, Math.min(1, v * (state.viz.sens || 1)));
+      };
+      const w = cw * .9 * (state.viz.scale || 1), h = ch * .43 * (state.viz.scale || 1);
+      const baseY = ch * ((state.viz.y ?? 55) / 100);
+      targetCtx.save();
+      targetCtx.translate(cw * .5, baseY);
+      targetCtx.rotate((state.viz.rotation || 0) * Math.PI / 180);
+      targetCtx.globalCompositeOperation = 'screen';
+      targetCtx.lineCap = 'round';
+
+      if (mode === 1) {
+        // Radial rainbow spectrum: audio-reactive elliptical rays around a clear centre.
+        const rx = w * .47, ry = h * .72, innerX = rx * .34, innerY = ry * .34;
+        for (let i = 0; i < bins; i++) {
+          const a = i / bins * Math.PI * 2 - Math.PI / 2, e = energy(i);
+          const spike = .12 + e * .82, ox = Math.cos(a), oy = Math.sin(a);
+          const x1 = ox * innerX, y1 = oy * innerY, x2 = ox * rx * spike, y2 = oy * ry * spike;
+          const hue = (i / bins * 360 + 8) % 360;
+          targetCtx.beginPath(); targetCtx.moveTo(x1, y1); targetCtx.lineTo(x2, y2);
+          targetCtx.strokeStyle = 'hsla(' + hue + ',100%,56%,.96)';
+          targetCtx.lineWidth = Math.max(1, w * .0017);
+          targetCtx.shadowColor = targetCtx.strokeStyle; targetCtx.shadowBlur = fastMode ? 0 : .8 + e * 1.0; targetCtx.stroke();
+          if (e > .56) {
+            targetCtx.beginPath(); targetCtx.moveTo(ox * innerX * 1.05, oy * innerY * 1.05);
+            targetCtx.lineTo(ox * rx * (spike + .12), oy * ry * (spike + .12));
+            targetCtx.lineWidth = Math.max(1, w * .003); targetCtx.stroke();
+          }
+        }
+      } else if (mode === 2) {
+        // Segmented LED blocks with dim mirrored reflection.
+        const cols = 32, rows = 10, cell = w / cols, gap = Math.max(1.5, cell * .13), unit = h / rows;
+        for (let i = 0; i < cols; i++) {
+          const active = Math.max(1, Math.round(energy(Math.floor(i / cols * bins)) * rows));
+          const hue = (i / cols * 315 + 275) % 360, x = -w / 2 + i * cell;
+          for (let j = 0; j < active; j++) {
+            const y = -(j + 1) * unit;
+            targetCtx.fillStyle = 'hsl(' + hue + ',100%,' + (48 + j / rows * 18) + '%)';
+            targetCtx.shadowColor = targetCtx.fillStyle; targetCtx.shadowBlur = fastMode ? 0 : .7;
+            targetCtx.fillRect(x, y + gap * .5, cell - gap, unit - gap);
+            targetCtx.globalAlpha = .22;
+            targetCtx.fillRect(x, -y + 2, cell - gap, (unit - gap) * .72);
+            targetCtx.globalAlpha = 1;
+          }
+        }
+      } else if (mode === 3) {
+        // Continuous RGB columns and soft reflected bars.
+        const col = w / bins;
+        for (let i = 0; i < bins; i++) {
+          const e = energy(i), bh = h * (.08 + e * .92), x = -w / 2 + i * col;
+          const hue = (i / bins * 360 + 5) % 360;
+          const grad = targetCtx.createLinearGradient(0, -bh, 0, 0);
+          grad.addColorStop(0, 'hsla(' + hue + ',100%,72%,.98)');
+          grad.addColorStop(1, 'hsla(' + hue + ',100%,43%,.9)');
+          targetCtx.fillStyle = grad; targetCtx.shadowBlur = 0;
+          targetCtx.fillRect(x, -bh, Math.max(1, col * .7), bh);
+          targetCtx.globalAlpha = .25;
+          targetCtx.save(); targetCtx.translate(0, 5); targetCtx.scale(1, -1);
+          targetCtx.fillRect(x, -bh, Math.max(1, col * .7), bh * .8);
+          targetCtx.restore(); targetCtx.globalAlpha = 1;
+        }
+      } else if (mode === 4) {
+        // Purple pixel mountain spectrum with mirrored pixel reflection.
+        const cols = 64, rows = 14, cell = w / cols, unit = h / rows, mid = (cols - 1) / 2;
+        for (let i = 0; i < cols; i++) {
+          const e = energy(Math.floor(i / cols * bins));
+          const envelope = .18 + .82 * Math.pow(Math.max(0, 1 - Math.abs(i - mid) / (cols * .53)), .72);
+          const active = Math.max(1, Math.round(rows * e * envelope));
+          const hue = 275 + (i / cols) * 35, x = -w / 2 + i * cell;
+          for (let j = 0; j < active; j++) {
+            const y = -(j + 1) * unit;
+            targetCtx.fillStyle = 'hsla(' + hue + ',100%,' + (57 + j / rows * 20) + '%,.94)';
+            targetCtx.shadowColor = '#c94cff'; targetCtx.shadowBlur = fastMode ? 0 : (j > active - 2 ? 1 : 0);
+            targetCtx.fillRect(x, y, Math.max(1, cell * .72), Math.max(1.2, unit * .7));
+            targetCtx.globalAlpha = .2;
+            targetCtx.fillRect(x, -y + 2, Math.max(1, cell * .72), Math.max(1.2, unit * .55));
+            targetCtx.globalAlpha = 1;
+          }
+        }
+      }
+      targetCtx.restore();
+    }
+    // Audio playback time is the master clock for all video layers.
+    function syncVideoLayers(projectTime, shouldPlay) {
+      for (const layer of state.layers) {
+        if (layer.type !== 'video') continue;
+        const item = state.mediaLibrary.find(m => m.id === layer.mediaId);
+        const video = item && item.el;
+        if (!video) continue;
+        const start = Number(layer.startTime) || 0;
+        const end = start + Math.max(0, Number(layer.duration) || 0);
+        const active = !!layer.visible && projectTime >= start && projectTime < end;
+        if (!active) {
+          if (!video.paused) video.pause();
+          continue;
+        }
+        if (video.readyState >= HTMLMediaElement.HAVE_METADATA) {
+          const maxTime = Number.isFinite(video.duration) ? video.duration : Math.max(0, Number(layer.duration) || 0);
+          const targetTime = Math.max(0, Math.min(maxTime, projectTime - start));
+          if (Math.abs(video.currentTime - targetTime) > 0.28) {
+            try { video.currentTime = targetTime; } catch (e) {}
+          }
+        }
+        if (shouldPlay && video.paused) {
+          const playResult = video.play();
+          if (playResult && typeof playResult.catch === 'function') playResult.catch(() => {});
+        } else if (!shouldPlay && !video.paused) {
+          video.pause();
+        }
+      }
     }
 
     function drawFrame(targetCtx = ctx, cw = canvas.width, ch = canvas.height, t = state.currentTime, fastMode = false) {
@@ -1121,6 +1327,7 @@
       }
 
       drawVisualizer(targetCtx, cw, ch, fastMode);
+      drawVisualizerOverlay(targetCtx, cw, ch, fastMode);
 
       for (let i = 0; i < state.layers.length; i++) {
         const layer = state.layers[i];
@@ -1128,12 +1335,21 @@
         if (t < layer.startTime || t >= layer.startTime + layer.duration) continue;
 
         targetCtx.save();
-        targetCtx.globalAlpha = Math.max(0, Math.min(1, Number(layer.opacity ?? 1)));
+        const localTime = Math.max(0, t - layer.startTime);
+        const progress = Math.max(0, Math.min(1, localTime / Math.max(0.1, layer.duration)));
+        const anim = layer.anim || 'none';
+        let animAlpha = 1, animScale = 1, animOffsetY = 0, animOffsetX = 0;
+        if (anim === 'fade') animAlpha = Math.min(1, progress * 5, (1-progress) * 5);
+        else if (anim === 'pulse') animScale = 1 + Math.sin(localTime * Math.PI * 2) * 0.08;
+        else if (anim === 'bounce') animOffsetY = -Math.abs(Math.sin(localTime * Math.PI * 2)) * 18;
+        else if (anim === 'slide') animOffsetX = (1-progress) * -Math.min(cw * 0.25, 120);
+        targetCtx.globalAlpha = Math.max(0, Math.min(1, Number(layer.opacity ?? 1) * animAlpha));
         targetCtx.shadowColor = layer.shadowBlur > 0 ? (layer.color || '#000000') : 'transparent';
-        targetCtx.shadowBlur = Math.max(0, Number(layer.shadowBlur) || 0);
+        targetCtx.shadowBlur = fastMode ? 0 : Math.max(0, Number(layer.shadowBlur) || 0);
         const px = (cw * (layer.x ?? 50)) / 100;
         const py = (ch * (layer.y ?? 20)) / 100;
-        targetCtx.translate(px, py);
+        targetCtx.translate(px + animOffsetX, py + animOffsetY);
+        targetCtx.scale(animScale, animScale);
         const fontSize = Math.max(10, Math.round((layer.size || 32) * (cw / 360)));
         targetCtx.font = `${layer.weight || '700'} ${fontSize}px ${layer.font || 'Inter, sans-serif'}`;
         targetCtx.textAlign = layer.align || 'center';
@@ -1186,12 +1402,17 @@
         state.viz.enabled = true;
         updateVizButton();
         document.getElementById('activeAudioInfo').textContent = `Audio aktif: ${item.name}`;
-        if (isFinite(item.duration) && item.duration > 0) {
-          state.duration = Math.ceil(item.duration);
+        if (Number.isFinite(state.audioEl.duration) && state.audioEl.duration > 0) {
+          state.duration = state.audioEl.duration;
           state.currentTime = 0;
-          document.getElementById('timelineScrubber').max = state.duration;
-          document.getElementById('durationInput').value = state.duration;
-          document.getElementById('timelinePosText').textContent = `00:00 / ${fmtTime(state.duration)}`;
+          const scrubber = document.getElementById('timelineScrubber');
+          scrubber.min = '0';
+          scrubber.max = String(state.audioEl.duration);
+          scrubber.step = '0.01';
+          scrubber.value = '0';
+          document.getElementById('durationInput').value = Math.ceil(state.duration);
+          document.getElementById('timelinePosText').textContent = `00:00 / ${fmtTime(Math.ceil(state.duration))}`;
+          document.getElementById('timeDisplay').textContent = `00:00 / ${fmtTime(Math.ceil(state.duration))}`;
         }
         showToast(`Audio aktif: ${item.name}`);
         return;
@@ -1250,9 +1471,12 @@
         html += `<button onclick="applyPreset(${i})" class="${active ? 'gold-btn' : 'dark-btn'} py-1.5 rounded-lg text-[10px] font-mono">P${i + 1}</button>`;
       }
       grid.innerHTML = html;
+      const presetModes = ['bars','mirror','line','dualwave','bottom','circle','circlewave','radial','eqled','particles','ring','geometric','starburst','matrix','helix','tunnel','diamond','arc','ribbon','radar','hourglass','peaks','dotswave','crossburst','spiral','orbit','oscilloscope','petals','wavefield','circularDots','staircase','comet','equalizer3d','trianglePulse','radialClock','sunrise','helixOrbit','pulseGrid','ripple','fan'];
       window.applyPreset = (i) => {
         pushHistory();
         state.viz.enabled = true;
+        state.viz.mode = presetModes[Math.max(0, Math.min(39, Number(i) || 0))];
+        document.getElementById('vizMode').value = state.viz.mode;
         state.viz.preset = i;
         updateVizButton();
         renderPresetGrid();
@@ -1317,12 +1541,14 @@
           state.currentTime = 0;
           playIcon.className = 'fa-solid fa-play text-xs';
           if (state.audioEl) { state.audioEl.pause(); state.audioEl.currentTime = 0; }
+          syncVideoLayers(0, false);
           return;
         }
         audioEngine.ensure();
         if (state.audioEl) {
           try { await state.audioEl.play(); state.isPlaying = true; playIcon.className = 'fa-solid fa-stop text-xs'; }
           catch (e) { state.isPlaying = true; playIcon.className = 'fa-solid fa-stop text-xs'; }
+          syncVideoLayers(state.audioEl.currentTime || state.currentTime, true);
         } else {
           state.isPlaying = true;
           playIcon.className = 'fa-solid fa-stop text-xs';
@@ -1333,6 +1559,7 @@
         state.isPlaying = false;
         playIcon.className = 'fa-solid fa-play text-xs';
         if (state.audioEl) state.audioEl.pause();
+        syncVideoLayers(state.currentTime, false);
       });
 
       document.getElementById('btnUndo').addEventListener('click', undoEditor);
@@ -1353,6 +1580,27 @@
       });
 
       document.getElementById('vizMode').addEventListener('change', (e) => { pushHistory(); state.viz.enabled = true; state.viz.mode = e.target.value; updateVizButton(); drawFrame(); });
+      document.querySelectorAll('.viz-overlay-pick').forEach((button) => {
+        button.addEventListener('click', () => {
+          pushHistory(); state.viz.enabled = true; state.viz.overlayMode = Number(button.dataset.overlay) || 0;
+          document.querySelectorAll('.viz-overlay-pick').forEach(b => {
+            const active = b === button;
+            b.classList.toggle('gold-btn', active);
+            b.classList.toggle('dark-btn', !active);
+            b.setAttribute('aria-pressed', String(active));
+          });
+          updateVizButton(); drawFrame();
+        });
+      });
+      document.getElementById('btnClearVizOverlay').addEventListener('click', () => {
+        pushHistory(); state.viz.overlayMode = 0;
+        document.querySelectorAll('.viz-overlay-pick').forEach(b => {
+          b.classList.remove('gold-btn');
+          b.classList.add('dark-btn');
+          b.setAttribute('aria-pressed', 'false');
+        });
+        drawFrame();
+      });
       document.getElementById('vizColorMode').addEventListener('change', (e) => { pushHistory(); state.viz.enabled = true; state.viz.colorMode = e.target.value; updateVizButton(); drawFrame(); });
       document.getElementById('vizCustomColor').addEventListener('pointerdown', pushHistory);
       document.getElementById('vizCustomColor').addEventListener('input', (e) => { state.viz.enabled = true; state.viz.customColor = e.target.value; updateVizButton(); drawFrame(); });
@@ -1439,14 +1687,26 @@
         showToast('Teks ditambahkan');
       });
 
-      document.getElementById('timelineScrubber').addEventListener('input', (e) => {
-        state.currentTime = parseFloat(e.target.value) || 0;
-        if (state.audioEl && Number.isFinite(state.audioEl.duration)) state.audioEl.currentTime = Math.min(state.currentTime, Math.max(0, state.audioEl.duration - 0.05));
+      const timelineScrubber = document.getElementById('timelineScrubber');
+      timelineScrubber.addEventListener('pointerdown', () => { isTimelineSeeking = true; });
+      const finishTimelineSeek = () => {
+        isTimelineSeeking = false;
+        if (state.audioEl && !state.audioEl.paused) state.lastFrameTime = performance.now();
+      };
+      timelineScrubber.addEventListener('pointerup', finishTimelineSeek);
+      timelineScrubber.addEventListener('pointercancel', finishTimelineSeek);
+      timelineScrubber.addEventListener('change', finishTimelineSeek);
+      timelineScrubber.addEventListener('input', (e) => {
+        isTimelineSeeking = true;
+        const requestedTime = Math.max(0, Number(e.target.value) || 0);
+        const audioDuration = state.audioEl && Number.isFinite(state.audioEl.duration) ? state.audioEl.duration : 0;
+        state.currentTime = audioDuration > 0 ? Math.min(requestedTime, audioDuration) : Math.min(requestedTime, state.duration);
+        if (state.audioEl && audioDuration > 0) state.audioEl.currentTime = Math.min(state.currentTime, Math.max(0, audioDuration - 0.01));
         state.mediaLibrary.filter(item => item.type === 'video' && item.el).forEach(item => {
-          if (Number.isFinite(item.el.duration)) item.el.currentTime = Math.min(state.currentTime, Math.max(0, item.el.duration - 0.05));
+          if (Number.isFinite(item.el.duration) && item.el.duration > 0) item.el.currentTime = Math.min(state.currentTime, Math.max(0, item.el.duration - 0.01));
         });
-        document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(state.duration)}`;
-        document.getElementById('timeDisplay').textContent = fmtTime(state.currentTime);
+        document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(Math.ceil(state.duration))}`;
+        document.getElementById('timeDisplay').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(Math.ceil(state.duration))}`;
         drawFrame();
       });
 
@@ -1455,7 +1715,7 @@
         if (d !== state.duration) pushHistory();
         state.duration = d;
         document.getElementById('timelineScrubber').max = d;
-        document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(state.duration)}`;
+        document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(Math.ceil(state.duration))}`;
         showToast(`Durasi proyek: ${d} detik`);
       });
 
@@ -1534,8 +1794,23 @@
         return;
       }
       const duration = Math.max(1, Math.min(600, Number(state.duration) || 30));
+      const renderAspect = document.getElementById("renderAspect").value;
+      if (renderAspect && ASPECT_RATIOS[renderAspect]) { state.aspect = renderAspect; document.getElementById("aspectSelect").value = renderAspect; resizeCanvas(); }
       const fps = Math.max(12, Math.min(60, parseInt(document.getElementById('renderFps').value, 10) || 30));
-      const bitrateMbps = Math.max(1, Math.min(20, parseFloat(document.getElementById('renderBitrateSlider').value) || 8));
+      const quality = document.getElementById('renderVideoQuality').value;
+      const qualityBitrate = ({low:3,medium:5,high:8,ultra:16})[quality] || 8;
+      const bitrateMbps = Math.max(1, Math.min(20, parseFloat(document.getElementById('renderBitrateSlider').value) || qualityBitrate));
+      const previousCanvasSize = { width: canvas.width, height: canvas.height };
+      const requestedHeight = Math.max(480, Math.min(2160, Number(document.getElementById('renderResolution').value) || 1080));
+      const ratio = ASPECT_RATIOS[renderAspect] || (9 / 16);
+      canvas.width = Math.round(requestedHeight * ratio);
+      canvas.height = requestedHeight;
+      drawFrame(ctx, canvas.width, canvas.height, state.currentTime, true);
+      const restoreCanvasSize = () => {
+        canvas.width = previousCanvasSize.width;
+        canvas.height = previousCanvasSize.height;
+        drawFrame(ctx, canvas.width, canvas.height, state.currentTime, false);
+      };
       const canvasStream = canvas.captureStream(fps);
       let stream = canvasStream;
       let recorder;
@@ -1550,7 +1825,7 @@
         recorder = new MediaRecorder(stream, {
           mimeType,
           videoBitsPerSecond: Math.round(bitrateMbps * 1000000),
-          audioBitsPerSecond: 192000
+          audioBitsPerSecond: Number(document.getElementById('renderAudioQuality').value || 192) * 1000
         });
       } catch (err) {
         canvasStream.getTracks().forEach(track => track.stop());
@@ -1568,6 +1843,7 @@
         try { state.audioEl.pause(); state.audioEl.currentTime = 0; await state.audioEl.play(); audioStarted = true; }
         catch (err) { state.isPlaying = false; state.isRendering = false; canvasStream.getTracks().forEach(track => track.stop()); status.textContent = 'Audio gagal dimulai: ' + (err.message || err); return; }
       }
+      syncVideoLayers(0, true);
       bar.style.width = '0%'; pct.textContent = '0%';
       status.textContent = 'Merekam frame Canvas dan audio ke MP4...';
       const startedAt = performance.now();
@@ -1577,7 +1853,10 @@
         state.isPlaying = false;
         state.isRendering = false;
         if (state.audioEl && audioStarted) state.audioEl.pause();
+        syncVideoLayers(state.currentTime, false);
         canvasStream.getTracks().forEach(track => track.stop());
+        // Restore the editor preview dimensions after export, including cancellation.
+        restoreCanvasSize();
         if (state.renderCancelled) { status.textContent = 'Ekspor dibatalkan.'; chunks = []; return; }
         const blob = new Blob(chunks, { type: 'video/mp4' });
         chunks = [];
@@ -1619,15 +1898,32 @@
       };
       recorder.ondataavailable = event => { if (event.data && event.data.size) chunks.push(event.data); };
       recorder.onerror = event => {
-        state.isRendering = false; state.isPlaying = false;
-        status.textContent = 'Perekaman gagal: ' + (event.error?.message || 'kesalahan MediaRecorder');
+        state.isRendering = false;
+        state.isPlaying = false;
+        if (state.audioEl && audioStarted) state.audioEl.pause();
+        window.__activeRenderRecorder = null;
         canvasStream.getTracks().forEach(track => track.stop());
+        restoreCanvasSize();
+        status.textContent = 'Perekaman gagal: ' + (event.error?.message || 'kesalahan MediaRecorder');
       };
       recorder.onstop = () => {
         window.__activeRenderRecorder = null;
         finish();
       };
-      recorder.start(1000);
+      try {
+        recorder.start(1000);
+      } catch (err) {
+        window.__activeRenderRecorder = null;
+        state.isRendering = false;
+        state.isPlaying = false;
+        if (state.audioEl && audioStarted) state.audioEl.pause();
+        syncVideoLayers(state.currentTime, false);
+        canvasStream.getTracks().forEach(track => track.stop());
+        restoreCanvasSize();
+        status.textContent = 'Gagal memulai perekaman: ' + (err.message || err);
+        showToast('Perekaman MP4 gagal dimulai.');
+        return;
+      }
       stopTimer = setInterval(() => {
         const elapsed = (performance.now() - startedAt) / 1000;
         const progress = Math.min(99, Math.floor(elapsed / duration * 100));
@@ -1654,10 +1950,14 @@
           }
         }
       }
-      document.getElementById('timeDisplay').textContent = fmtTime(state.currentTime);
-      document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(state.duration)}`;
-      document.getElementById('timelineScrubber').value = state.currentTime;
-      drawFrame(ctx, canvas.width, canvas.height, state.currentTime, false);
+      syncVideoLayers(state.currentTime, state.isPlaying);
+      const liveAudio = !!(audioEngine.micStream || (state.audioEl && !state.audioEl.paused && !state.audioEl.ended));
+      if (state.isPlaying || liveAudio) {
+        document.getElementById('timeDisplay').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(Math.ceil(state.duration))}`;
+        document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(Math.ceil(state.duration))}`;
+        if (!isTimelineSeeking) document.getElementById('timelineScrubber').value = state.currentTime;
+        drawFrame(ctx, canvas.width, canvas.height, state.currentTime, state.isRendering);
+      }
       requestAnimationFrame(loop);
     }
 

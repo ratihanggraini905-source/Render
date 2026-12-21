@@ -1,0 +1,32 @@
+import fs from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+
+const html = fs.readFileSync('app/src/main/assets/index.html', 'utf8');
+const ids = [...html.matchAll(/\bid=["']([^"']+)["']/g)].map(m => m[1]);
+const duplicates = ids.filter((id, i) => ids.indexOf(id) !== i);
+assert.deepEqual([...new Set(duplicates)], [], 'HTML must not contain duplicate IDs');
+
+const idSet = new Set(ids);
+for (const match of html.matchAll(/getElementById\(['"]([^'"]+)['"]\)/g)) {
+  assert.ok(idSet.has(match[1]), `Missing DOM element: ${match[1]}`);
+}
+const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m => m[1]).filter(x => x.trim());
+assert.ok(scripts.length, 'Expected inline application script');
+for (const [index, source] of scripts.entries()) {
+  new vm.Script(source, { filename: `index-inline-${index}.js` });
+}
+
+const required = [
+  'function drawVisualizer(', 'function drawVisualizerOverlay(', 'function drawFrame(', 'async function startWebRender(',
+  "const mode=state.viz.mode||'bars'", "const anim = layer.anim || 'none'",
+  'renderResolution', 'renderFps', 'renderAspect', 'renderVideoQuality',
+  'renderAudioQuality', 'renderBitrateSlider', 'restoreCanvasSize',
+  'function syncVideoLayers(', 'syncVideoLayers(state.currentTime, state.isPlaying)',
+  'item.duration = v.duration',
+  'btnImportVideo', 'btnImportImage', 'btnImportAudio', 'btnToggleMic',
+  'btnAddText', 'btnUndo', 'btnRedo', 'btnStartRender', 'btnCancelRender'
+];
+for (const token of required) assert.ok(html.includes(token), `Missing feature contract: ${token}`);
+assert.ok(!html.includes('<option value="h265">'), 'Unsupported H.265 option must not be offered');
+console.log(`PASS: ${scripts.length} inline script(s), ${ids.length} unique DOM IDs, DOM references and tool contracts.`);

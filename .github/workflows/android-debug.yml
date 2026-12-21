@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - fix/fast-render-functional-audit
+      - test/full-tools-functional-audit
   pull_request:
     branches:
       - main
@@ -43,6 +44,9 @@ jobs:
             -keysize 2048 \
             -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Validate editor tools and JavaScript syntax
+        run: node scripts/verify-editor.mjs
 
       - name: Build debug APK
         run: gradle :app:assembleDebug --no-daemon --stacktrace
