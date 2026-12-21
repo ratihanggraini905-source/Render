@@ -1133,7 +1133,7 @@
     function drawVisualizerOverlay(targetCtx, cw, ch) {
       const mode = Number(state.viz.overlayMode) || 0;
       if (!mode) return;
-      const freq = audioEngine.getFreq(), bins = 96, now = Date.now() * 0.001;
+      const freq = audioEngine.getFreq(), bins = 64, now = Date.now() * 0.001;
       const energy = i => {
         const v = freq && freq.length ? (freq[Math.floor(i / bins * freq.length)] || 0) / 255 : .12 + (Math.sin(now * 2.2 + i * .31) + 1) * .18;
         return Math.max(.035, Math.min(1, v * (state.viz.sens || 1)));
@@ -1157,7 +1157,7 @@
           targetCtx.beginPath(); targetCtx.moveTo(x1, y1); targetCtx.lineTo(x2, y2);
           targetCtx.strokeStyle = 'hsla(' + hue + ',100%,56%,.96)';
           targetCtx.lineWidth = Math.max(1, w * .0017);
-          targetCtx.shadowColor = targetCtx.strokeStyle; targetCtx.shadowBlur = 5 + e * 9; targetCtx.stroke();
+          targetCtx.shadowColor = targetCtx.strokeStyle; targetCtx.shadowBlur = 2 + e * 3; targetCtx.stroke();
           if (e > .56) {
             targetCtx.beginPath(); targetCtx.moveTo(ox * innerX * 1.05, oy * innerY * 1.05);
             targetCtx.lineTo(ox * rx * (spike + .12), oy * ry * (spike + .12));
@@ -1166,14 +1166,14 @@
         }
       } else if (mode === 2) {
         // Segmented LED blocks with dim mirrored reflection.
-        const cols = 42, rows = 13, cell = w / cols, gap = Math.max(1.5, cell * .13), unit = h / rows;
+        const cols = 32, rows = 10, cell = w / cols, gap = Math.max(1.5, cell * .13), unit = h / rows;
         for (let i = 0; i < cols; i++) {
           const active = Math.max(1, Math.round(energy(Math.floor(i / cols * bins)) * rows));
           const hue = (i / cols * 315 + 275) % 360, x = -w / 2 + i * cell;
           for (let j = 0; j < active; j++) {
             const y = -(j + 1) * unit;
             targetCtx.fillStyle = 'hsl(' + hue + ',100%,' + (48 + j / rows * 18) + '%)';
-            targetCtx.shadowColor = targetCtx.fillStyle; targetCtx.shadowBlur = 5;
+            targetCtx.shadowColor = targetCtx.fillStyle; targetCtx.shadowBlur = 2;
             targetCtx.fillRect(x, y + gap * .5, cell - gap, unit - gap);
             targetCtx.globalAlpha = .22;
             targetCtx.fillRect(x, -y + 2, cell - gap, (unit - gap) * .72);
@@ -1189,7 +1189,7 @@
           const grad = targetCtx.createLinearGradient(0, -bh, 0, 0);
           grad.addColorStop(0, 'hsla(' + hue + ',100%,72%,.98)');
           grad.addColorStop(1, 'hsla(' + hue + ',100%,43%,.9)');
-          targetCtx.fillStyle = grad; targetCtx.shadowColor = 'hsl(' + hue + ',100%,58%)'; targetCtx.shadowBlur = 7;
+          targetCtx.fillStyle = grad; targetCtx.shadowBlur = 0;
           targetCtx.fillRect(x, -bh, Math.max(1, col * .7), bh);
           targetCtx.globalAlpha = .25;
           targetCtx.save(); targetCtx.translate(0, 5); targetCtx.scale(1, -1);
@@ -1198,7 +1198,7 @@
         }
       } else if (mode === 4) {
         // Purple pixel mountain spectrum with mirrored pixel reflection.
-        const cols = 104, rows = 22, cell = w / cols, unit = h / rows, mid = (cols - 1) / 2;
+        const cols = 64, rows = 14, cell = w / cols, unit = h / rows, mid = (cols - 1) / 2;
         for (let i = 0; i < cols; i++) {
           const e = energy(Math.floor(i / cols * bins));
           const envelope = .18 + .82 * Math.pow(Math.max(0, 1 - Math.abs(i - mid) / (cols * .53)), .72);
@@ -1207,7 +1207,7 @@
           for (let j = 0; j < active; j++) {
             const y = -(j + 1) * unit;
             targetCtx.fillStyle = 'hsla(' + hue + ',100%,' + (57 + j / rows * 20) + '%,.94)';
-            targetCtx.shadowColor = '#c94cff'; targetCtx.shadowBlur = j > active - 2 ? 8 : 2;
+            targetCtx.shadowColor = '#c94cff'; targetCtx.shadowBlur = j > active - 2 ? 3 : 0;
             targetCtx.fillRect(x, y, Math.max(1, cell * .72), Math.max(1.2, unit * .7));
             targetCtx.globalAlpha = .2;
             targetCtx.fillRect(x, -y + 2, Math.max(1, cell * .72), Math.max(1.2, unit * .55));
@@ -1813,10 +1813,12 @@
           }
         }
       }
-      document.getElementById('timeDisplay').textContent = fmtTime(state.currentTime);
-      document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(state.duration)}`;
-      document.getElementById('timelineScrubber').value = state.currentTime;
-      drawFrame(ctx, canvas.width, canvas.height, state.currentTime, false);
+      if (state.isPlaying) {
+        document.getElementById('timeDisplay').textContent = fmtTime(state.currentTime);
+        document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(state.duration)}`;
+        document.getElementById('timelineScrubber').value = state.currentTime;
+        drawFrame(ctx, canvas.width, canvas.height, state.currentTime, false);
+      }
       requestAnimationFrame(loop);
     }
 
