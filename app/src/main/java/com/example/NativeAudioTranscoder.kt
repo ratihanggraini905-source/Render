@@ -156,7 +156,8 @@ object NativeAudioTranscoder {
                     }
                 }
 
-                drainAacOutput()            }
+                drainAacOutput()
+            }
             check(muxerStarted) { "Audio AAC tidak berhasil dibuat" }
         } catch (error: Throwable) {
             output.delete()
