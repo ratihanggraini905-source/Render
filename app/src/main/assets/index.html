@@ -1354,9 +1354,16 @@
     async function waitForRenderMediaReady(duration) {
       const tasks = [];
       for (const layer of state.layers) {
-        if (!layer.visible || Number(layer.startTime || 0) >= duration ||
+        if (!layer.visible) continue;
+        if (layer.type === 'audio') {
+          const audioItem = mediaRegistry.get(layer.mediaId);
+          if (!audioItem || !audioItem.el) throw new Error('Klip audio pada timeline tidak ditemukan.');
+          tasks.push(waitForRenderElement(audioItem.el, 'audio'));
+          continue;
+        }
+        if (Number(layer.startTime || 0) >= duration ||
             Number(layer.startTime || 0) + Math.max(0, Number(layer.duration) || 0) <= 0) continue;
-        if (layer.type !== 'image' && layer.type !== 'video' && layer.type !== 'audio') continue;
+        if (layer.type !== 'image' && layer.type !== 'video') continue;
         const item = mediaRegistry.get(layer.mediaId);
         if (!item || !item.el) throw new Error('Media pada timeline tidak ditemukan.');
         tasks.push(waitForRenderElement(item.el, layer.type));
@@ -2077,7 +2084,7 @@
       if (!window.Android || typeof window.Android.startNativeRender !== 'function' || typeof window.Android.submitNativeFrame !== 'function') { status.textContent = 'Encoder native Android tidak tersedia.'; return; }
       const visibleAudioEnd = state.layers.filter(layer => layer.type === 'audio' && layer.visible)
         .reduce((end, layer) => Math.max(end, Number(layer.startTime || 0) + Math.max(0, Number(layer.duration) || 0)), 0);
-      const duration = Math.max(1, Math.min(600, Math.max(Number(state.duration) || 30, visibleAudioEnd)));
+      let duration = Math.max(1, Math.min(600, Math.max(Number(state.duration) || 30, visibleAudioEnd)));
       const aspect = document.getElementById('renderAspect').value;
       if (aspect && ASPECT_RATIOS[aspect]) { state.aspect = aspect; document.getElementById('aspectSelect').value = aspect; resizeCanvas(); }
       const codecCaps = window.nativeEncoderCapabilities && window.nativeEncoderCapabilities.selected;
@@ -2106,6 +2113,12 @@
       try {
         status.textContent = 'Menyiapkan encoder AVC/AAC native dan media timeline...';
         await waitForRenderMediaReady(duration);
+        const actualTimelineEnd = state.layers.filter(layer => layer.visible)
+          .reduce((end, layer) => Math.max(end, Number(layer.startTime || 0) + Math.max(0, Number(layer.duration) || 0)), 0);
+        duration = Math.max(1, Math.min(600, Math.max(Number(state.duration) || 30, actualTimelineEnd)));
+        state.duration = duration;
+        document.getElementById('timelineScrubber').max = String(duration);
+        document.getElementById('durationInput').value = Math.ceil(duration);
         const title = (document.getElementById('renderFileName').value || 'fast-render-studio').replace(/[^a-z0-9_-]/gi, '_');
         const audioTimeline = state.layers
           .filter(layer => layer.type === 'audio' && layer.visible)
