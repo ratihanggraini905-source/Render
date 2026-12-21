@@ -992,6 +992,7 @@
       micStream: null,
       micSource: null,
       freqData: null,
+      offlineFreqData: null,
       ensure() {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!this.ctx && AC) {
@@ -1020,6 +1021,7 @@
         this.source.connect(this.analyser);
       },
       getFreq() {
+        if (this.offlineFreqData) return this.offlineFreqData;
         if (!this.analyser || !this.freqData) return null;
         this.analyser.getByteFrequencyData(this.freqData);
         return this.freqData;
@@ -1900,6 +1902,42 @@
       await Promise.all(waits);
     }
 
+    async function sampleTimelineAudio(projectTime) {
+      const el = state.audioEl;
+      if (!el || !audioEngine.analyser) { audioEngine.offlineFreqData = null; return; }
+      const previousRate = el.playbackRate;
+      const previousGain = audioEngine.gain ? audioEngine.gain.gain.value : 1;
+      audioEngine.offlineFreqData = null;
+      try {
+        el.pause();
+        const maxTime = Number.isFinite(el.duration) ? Math.max(0, el.duration - 0.025) : projectTime;
+        const target = Math.max(0, Math.min(maxTime, projectTime));
+        if (Math.abs(el.currentTime - target) > 0.025) {
+          await new Promise((resolve, reject) => {
+            let settled = false;
+            const done = error => { if (settled) return; settled = true; clearTimeout(timer); el.removeEventListener('seeked', onSeeked); el.removeEventListener('error', onError); if (error) reject(error); else resolve(); };
+            const onSeeked = () => done();
+            const onError = () => done(new Error('Gagal mencari audio untuk analisis visualizer.'));
+            const timer = setTimeout(() => done(new Error('Timeout mencari audio visualizer.')), 4000);
+            el.addEventListener('seeked', onSeeked, { once: true });
+            el.addEventListener('error', onError, { once: true });
+            try { el.currentTime = target; } catch (error) { done(error); }
+          });
+        }
+        if (audioEngine.gain && audioEngine.ctx) audioEngine.gain.gain.setValueAtTime(0, audioEngine.ctx.currentTime);
+        el.playbackRate = 1;
+        await el.play();
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const liveSpectrum = audioEngine.getFreq();
+        audioEngine.offlineFreqData = liveSpectrum ? new Uint8Array(liveSpectrum) : null;
+      } catch (_) {
+        audioEngine.offlineFreqData = null;
+      } finally {
+        el.pause();
+        el.playbackRate = previousRate;
+        if (audioEngine.gain && audioEngine.ctx) audioEngine.gain.gain.setValueAtTime(previousGain, audioEngine.ctx.currentTime);
+      }
+    }
     async function startWebRender() {
       const status = document.getElementById('renderStatus');
       const bar = document.getElementById('renderBar');
@@ -1942,6 +1980,7 @@
           if (state.renderCancelled) throw new Error('Ekspor dibatalkan.');
           const t = i / fps;
           await seekTimelineVideos(t);
+          await sampleTimelineAudio(t);
           state.currentTime = t;
           syncVideoLayers(t, false);
           drawFrame(ctx, width, outHeight, t, true);
@@ -1977,7 +2016,7 @@
         }
       }
       syncVideoLayers(state.currentTime, state.isPlaying);
-      const liveAudio = !!(audioEngine.micStream || (state.audioEl && !state.audioEl.paused && !state.audioEl.ended));
+      const liveAudio = !state.isRendering && !!(audioEngine.micStream || (state.audioEl && !state.audioEl.paused && !state.audioEl.ended));
       if (state.isPlaying || liveAudio) {
         document.getElementById('timeDisplay').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(Math.ceil(state.duration))}`;
         document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(Math.ceil(state.duration))}`;
