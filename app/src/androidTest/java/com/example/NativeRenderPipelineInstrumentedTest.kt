@@ -9,6 +9,11 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
+import org.junit.runner.Description
+import org.junit.rules.TestWatcher
+import org.junit.Rule
+import android.util.Log
+import android.os.SystemClock
 import android.webkit.WebResourceResponse
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -26,6 +31,19 @@ import kotlin.math.sin
 
 @RunWith(AndroidJUnit4::class)
 class NativeRenderPipelineInstrumentedTest {
+    @get:Rule
+    val progressWatcher = object : TestWatcher() {
+        override fun starting(description: Description) {
+            Log.i("NativeRenderTest", "START ${description.methodName}")
+        }
+        override fun succeeded(description: Description) {
+            Log.i("NativeRenderTest", "PASS ${description.methodName}")
+        }
+        override fun failed(error: Throwable, description: Description) {
+            Log.e("NativeRenderTest", "FAIL ${description.methodName}", error)
+        }
+    }
+
     @Test(timeout = 120_000)
     fun importedAndroidMediaSupportsByteRangeRequests() {
         val file = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "range-fixture.bin")
@@ -129,6 +147,93 @@ class NativeRenderPipelineInstrumentedTest {
     }
 
     @Test(timeout = 120_000)
+    fun nativeEncoderCanCompleteConsecutiveRenderSessions() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val outputs = listOf(
+            File(context.cacheDir, "repeat-render-first.mp4"),
+            File(context.cacheDir, "repeat-render-second.mp4")
+        )
+        try {
+            outputs.forEachIndexed { pass, output ->
+                val encoder = NativeVideoEncoder(
+                    output = output,
+                    width = 160,
+                    height = 120,
+                    fps = 10,
+                    bitrate = 500_000
+                )
+                try {
+                    encoder.start()
+                    repeat(10) { frame ->
+                        val bitmap = Bitmap.createBitmap(160, 120, Bitmap.Config.ARGB_8888)
+                        bitmap.eraseColor(Color.rgb((frame * 23 + pass * 31) % 255, 70, 130))
+                        try {
+                            encoder.renderFrame(bitmap, frame * 100_000L)
+                        } finally {
+                            bitmap.recycle()
+                        }
+                    }
+                    encoder.finish()
+                } finally {
+                    encoder.close()
+                }
+                assertTrue("Render session $pass did not produce an MP4", output.exists() && output.length() > 512L)
+                val extractor = MediaExtractor()
+                try {
+                    extractor.setDataSource(output.absolutePath)
+                    assertTrue("Render session $pass has no AVC track", (0 until extractor.trackCount).any {
+                        extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_VIDEO_AVC
+                    })
+                } finally {
+                    extractor.release()
+                }
+            }
+        } finally {
+            outputs.forEach { it.delete() }
+        }
+    }
+
+    @Test(timeout = 120_000)
+    fun nativeEncoderThroughputBaselineIsMeasured() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val output = File(context.cacheDir, "native-throughput-baseline.mp4")
+        val width = 640
+        val height = 360
+        val fps = 30
+        val frameCount = 60
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        var encoder: NativeVideoEncoder? = null
+        try {
+            encoder = NativeVideoEncoder(
+                output = output,
+                width = width,
+                height = height,
+                fps = fps,
+                bitrate = 4_000_000
+            )
+            encoder.start()
+            val startedAt = SystemClock.elapsedRealtimeNanos()
+            repeat(frameCount) { frame ->
+                bitmap.eraseColor(Color.rgb((frame * 17) % 255, (frame * 29) % 255, (frame * 43) % 255))
+                encoder.renderFrame(bitmap, frame * 1_000_000L / fps)
+            }
+            encoder.finish()
+            encoder = null
+            val elapsedSeconds = (SystemClock.elapsedRealtimeNanos() - startedAt) / 1_000_000_000.0
+            val measuredFps = frameCount / elapsedSeconds
+            Log.i(
+                "NativeRenderBenchmark",
+                "Baseline: ${frameCount} frames at ${width}x${height}, elapsed=${"%.3f".format(java.util.Locale.US, elapsedSeconds)}s, throughput=${"%.2f".format(java.util.Locale.US, measuredFps)} fps"
+            )
+            assertTrue("Benchmark MP4 output is missing", output.exists() && output.length() > 1024L)
+            assertTrue("Native encoder throughput measurement is invalid", measuredFps.isFinite() && measuredFps > 0.0)
+        } finally {
+            try { encoder?.close() } catch (_: Exception) {}
+            bitmap.recycle()
+            output.delete()
+        }
+    }
+
     fun nativeTimelineVideoAndTranscodedAudioProducePlayableMp4Tracks() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val sourceAudio = File(context.cacheDir, "pipeline-source.m4a")
