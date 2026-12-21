@@ -145,11 +145,96 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    fun openImportedMedia(path: String): android.webkit.WebResourceResponse? {
+    fun openImportedMedia(path: String, rangeHeader: String? = null): android.webkit.WebResourceResponse? {
         val uri = importedMediaUris[path] ?: return null
-        val stream = try { contentResolver.openInputStream(uri) } catch (_: Exception) { null } ?: return null
         val mime = contentResolver.getType(uri) ?: "application/octet-stream"
-        return android.webkit.WebResourceResponse(mime, null, stream)
+        val descriptor = try { contentResolver.openFileDescriptor(uri, "r") } catch (_: Exception) { null } ?: return null
+        val size = descriptor.statSize
+        val headers = hashMapOf(
+            "Accept-Ranges" to "bytes",
+            "Cache-Control" to "no-cache"
+        )
+        if (size <= 0L) {
+            val stream = android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor)
+            return android.webkit.WebResourceResponse(mime, null, stream)
+        }
+
+        var start = 0L
+        var end = size - 1L
+        var partial = false
+        val range = rangeHeader?.trim()?.takeIf { it.startsWith("bytes=", ignoreCase = true) }
+        if (range != null) {
+            val value = range.substringAfter('=').trim()
+            if (!value.contains(',')) {
+                val parts = value.split('-', limit = 2)
+                if (parts.size == 2) {
+                    val first = parts[0].trim()
+                    val last = parts[1].trim()
+                    if (first.isEmpty() && last.isNotEmpty()) {
+                        val suffixLength = last.toLongOrNull()
+                        if (suffixLength != null && suffixLength > 0L) {
+                            start = (size - suffixLength).coerceAtLeast(0L)
+                            partial = true
+                        }
+                    } else {
+                        val requestedStart = first.toLongOrNull()
+                        val requestedEnd = if (last.isEmpty()) size - 1L else last.toLongOrNull()
+                        if (requestedStart != null && requestedEnd != null && requestedStart >= 0L && requestedStart < size && requestedEnd >= requestedStart) {
+                            start = requestedStart
+                            end = requestedEnd.coerceAtMost(size - 1L)
+                            partial = true
+                        }
+                    }
+                }
+            }
+            if (!partial) {
+                descriptor.close()
+                return android.webkit.WebResourceResponse(
+                    mime, null, 416, "Range Not Satisfiable",
+                    mapOf("Content-Range" to "bytes */$size", "Accept-Ranges" to "bytes"),
+                    java.io.ByteArrayInputStream(ByteArray(0))
+                )
+            }
+        }
+
+        val length = end - start + 1L
+        val input = android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor)
+        try {
+            var skipped = 0L
+            while (skipped < start) {
+                val count = input.skip(start - skipped)
+                if (count <= 0L) {
+                    if (input.read() == -1) throw java.io.EOFException("Tidak dapat mencari posisi media.")
+                    skipped++
+                } else skipped += count
+            }
+        } catch (error: Throwable) {
+            try { input.close() } catch (_: Exception) {}
+            throw error
+        }
+
+        headers["Content-Length"] = length.toString()
+        if (partial) headers["Content-Range"] = "bytes $start-$end/$size"
+        val bounded = object : java.io.FilterInputStream(input) {
+            private var remaining = length
+            override fun read(): Int {
+                if (remaining <= 0L) return -1
+                val value = super.read()
+                if (value >= 0) remaining--
+                return value
+            }
+            override fun read(buffer: ByteArray, offset: Int, count: Int): Int {
+                if (remaining <= 0L) return -1
+                val readCount = super.read(buffer, offset, minOf(count.toLong(), remaining).toInt())
+                if (readCount > 0) remaining -= readCount.toLong()
+                return readCount
+            }
+        }
+        return android.webkit.WebResourceResponse(
+            mime, null, if (partial) 206 else 200,
+            if (partial) "Partial Content" else "OK",
+            headers, bounded
+        )
     }
 
     private fun getFileName(uri: Uri): String? {
@@ -404,6 +489,13 @@ fun WebViewEditorScreen(
                         request: android.webkit.WebResourceRequest?
                     ): android.webkit.WebResourceResponse? {
                         val uri = request?.url ?: return super.shouldInterceptRequest(view, request)
+                        if (uri.host == "appassets.androidplatform.net" && uri.path?.startsWith("/media/") == true) {
+                            val mediaPath = uri.path!!.removePrefix("/media/")
+                            val rangeHeader = request.requestHeaders.entries
+                                .firstOrNull { it.key.equals("Range", ignoreCase = true) }?.value
+                            return (ctx as? MainActivity)?.openImportedMedia(mediaPath, rangeHeader)
+                                ?: super.shouldInterceptRequest(view, request)
+                        }
                         return assetLoader.shouldInterceptRequest(uri)
                             ?: super.shouldInterceptRequest(view, request)
                     }
