@@ -277,6 +277,8 @@ class MainActivity : ComponentActivity() {
             height: Int,
             fps: Int,
             bitrateMbps: Float,
+            audioBitrateKbps: Int,
+            audioGain: Float,
             durationSeconds: Float,
             audioId: String,
             title: String,
@@ -297,7 +299,7 @@ class MainActivity : ComponentActivity() {
                     }
                     if (audioUri != null) {
                         audioTemp = File(cacheDir, "native-audio-${System.nanoTime()}.m4a")
-                        NativeAudioTranscoder.transcode(this@MainActivity, audioUri, audioTemp, durationUs)
+                        NativeAudioTranscoder.transcode(this@MainActivity, audioUri, audioTemp, durationUs, audioBitrateKbps * 1000, audioGain)
                     }
                     check(!nativeRenderCancelled.get()) { "Ekspor dibatalkan" }
                     val safeTitle = title.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80).ifBlank { "fast-render-studio" }
