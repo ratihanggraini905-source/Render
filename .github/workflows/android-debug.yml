@@ -60,6 +60,7 @@ jobs:
         run: gradle :app:assembleDebug --no-daemon --stacktrace
 
       - name: Run native render pipeline on Android emulator
+        timeout-minutes: 10
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
           api-level: 35
