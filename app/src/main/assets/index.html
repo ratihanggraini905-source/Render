@@ -724,11 +724,13 @@
     // Real editor history: snapshots contain editable project state, not media bytes.
     const undoStack = [];
     const redoStack = [];
+    const mediaRegistry = new Map();
     function captureEditorState() {
       return JSON.stringify({
         aspect: state.aspect,
         duration: state.duration,
         layers: state.layers,
+        mediaIds: state.mediaLibrary.map(item => item.id),
         viz: { ...state.viz, barValues: [], barPeaks: [] }
       });
     }
@@ -745,6 +747,8 @@
       state.aspect = saved.aspect || state.aspect;
       state.duration = saved.duration || state.duration;
       state.layers = Array.isArray(saved.layers) ? saved.layers : [];
+      if (Array.isArray(saved.mediaIds)) state.mediaLibrary = saved.mediaIds.map(id => mediaRegistry.get(id)).filter(Boolean);
+      renderMediaList();
       if (saved.viz) Object.assign(state.viz, saved.viz);
       document.getElementById('aspectSelect').value = state.aspect;
       document.getElementById('durationInput').value = state.duration;
@@ -874,6 +878,7 @@
         img.src = dataUrl;
         const item = { id: id || nextId('img'), type: 'image', name: name || 'Image', url: dataUrl, el: img, duration: duration || 5 };
         state.mediaLibrary.push(item);
+        mediaRegistry.set(item.id, item);
         window.useMediaItem(item.id);
       } else if (type === 'video') {
         const v = document.createElement('video');
@@ -884,6 +889,7 @@
         v.onerror = () => showToast('Gagal membaca video. Format mungkin tidak didukung perangkat.');
         const item = { id: id || nextId('vid'), type: 'video', name: name || 'Video', url: dataUrl, el: v, duration: duration || 10 };
         state.mediaLibrary.push(item);
+        mediaRegistry.set(item.id, item);
         v.onloadedmetadata = () => {
           if (Number.isFinite(v.duration) && v.duration > 0) {
             item.duration = Math.ceil(v.duration);
@@ -900,6 +906,7 @@
         a.onerror = () => showToast('Gagal membaca audio. Format mungkin tidak didukung perangkat.');
         const item = { id: id || nextId('aud'), type: 'audio', name: name || 'Audio', url: dataUrl, el: a, duration: duration || 0 };
         state.mediaLibrary.push(item);
+        mediaRegistry.set(item.id, item);
         a.onloadedmetadata = () => {
           if (isFinite(a.duration) && a.duration > 0) {
             item.duration = Math.ceil(a.duration);
