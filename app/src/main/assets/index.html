@@ -1921,7 +1921,7 @@
       await Promise.all(waits);
     }
 
-    async function sampleTimelineAudio(projectTime) {
+    async function sampleTimelineAudio(projectTime, samplePlaybackRate = 1) {
       const el = state.audioEl;
       if (!el || !audioEngine.analyser) { audioEngine.offlineFreqData = null; return; }
       const previousRate = el.playbackRate;
@@ -1944,7 +1944,9 @@
           });
         }
         if (audioEngine.gain && audioEngine.ctx) audioEngine.gain.gain.setValueAtTime(0, audioEngine.ctx.currentTime);
-        el.playbackRate = 1;
+        // Advance close to the next 15 Hz spectrum sample during one animation frame.
+        // The audio gain is muted above, so this does not alter the exported AAC track.
+        el.playbackRate = Math.max(1, Math.min(8, Number(samplePlaybackRate) || 1));
         await el.play();
         await new Promise(resolve => requestAnimationFrame(resolve));
         const liveSpectrum = audioEngine.getFreq();
@@ -2006,7 +2008,10 @@
           if (state.renderCancelled) throw new Error('Ekspor dibatalkan.');
           const t = i / fps;
           await seekTimelineVideos(t);
-          if (state.viz.enabled && i % audioSampleEvery === 0) await sampleTimelineAudio(t);
+          if (state.viz.enabled && i % audioSampleEvery === 0) {
+            const samplePlaybackRate = Math.min(8, Math.max(1, audioSampleEvery / fps * 60));
+            await sampleTimelineAudio(t, samplePlaybackRate);
+          }
           else if (!state.viz.enabled) audioEngine.offlineFreqData = null;
           state.currentTime = t;
           syncVideoLayers(t, false);
