@@ -58,6 +58,33 @@ object NativeAudioTranscoder {
             var encoderInputDone = false
             var encoderOutputDone = false
 
+            fun drainAacOutput() {
+                while (!encoderOutputDone) {
+                    val outputIndex = encoder!!.dequeueOutputBuffer(encodeInfo, 0L)
+                    when {
+                        outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> return
+                        outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            check(!muxerStarted) { "Format AAC berubah lebih dari sekali" }
+                            trackIndex = muxer!!.addTrack(encoder!!.outputFormat)
+                            muxer!!.start()
+                            muxerStarted = true
+                        }
+                        outputIndex >= 0 -> {
+                            val encoded = encoder!!.getOutputBuffer(outputIndex)
+                            if (encodeInfo.size > 0 && encoded != null &&
+                                (encodeInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                                check(muxerStarted) { "Format AAC belum siap" }
+                                encoded.position(encodeInfo.offset)
+                                encoded.limit(encodeInfo.offset + encodeInfo.size)
+                                muxer!!.writeSampleData(trackIndex, encoded, encodeInfo)
+                            }
+                            encoderOutputDone = (encodeInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+                            encoder!!.releaseOutputBuffer(outputIndex, false)
+                        }
+                    }
+                }
+            }
+
             while (!encoderOutputDone) {
                 if (!decoderInputDone) {
                     val inputIndex = decoder!!.dequeueInputBuffer(10_000L)
@@ -95,7 +122,7 @@ object NativeAudioTranscoder {
                                 var consumedBytes = 0
                                 while (pcm.hasRemaining()) {
                                     val encoderInput = encoder!!.dequeueInputBuffer(10_000L)
-                                    if (encoderInput < 0) continue
+                                    if (encoderInput < 0) { drainAacOutput(); continue }
                                     val target = encoder!!.getInputBuffer(encoderInput) ?: error("Input AAC tidak tersedia")
                                     target.clear()
                                     var chunkSize = minOf(pcm.remaining(), target.remaining())
@@ -129,31 +156,7 @@ object NativeAudioTranscoder {
                     }
                 }
 
-                while (true) {
-                    val outputIndex = encoder!!.dequeueOutputBuffer(encodeInfo, 0L)
-                    when {
-                        outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> break
-                        outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                            check(!muxerStarted) { "Format AAC berubah lebih dari sekali" }
-                            trackIndex = muxer!!.addTrack(encoder!!.outputFormat)
-                            muxer!!.start()
-                            muxerStarted = true
-                        }
-                        outputIndex >= 0 -> {
-                            val encoded = encoder!!.getOutputBuffer(outputIndex)
-                            if (encodeInfo.size > 0 && encoded != null &&
-                                (encodeInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
-                                check(muxerStarted) { "Format AAC belum siap" }
-                                encoded.position(encodeInfo.offset)
-                                encoded.limit(encodeInfo.offset + encodeInfo.size)
-                                muxer!!.writeSampleData(trackIndex, encoded, encodeInfo)
-                            }
-                            encoderOutputDone = (encodeInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
-                            encoder!!.releaseOutputBuffer(outputIndex, false)
-                        }
-                    }
-                }
-            }
+                drainAacOutput()            }
             check(muxerStarted) { "Audio AAC tidak berhasil dibuat" }
         } catch (error: Throwable) {
             output.delete()
