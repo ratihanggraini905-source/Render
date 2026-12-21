@@ -1288,7 +1288,7 @@
     function syncVideoLayers(projectTime, shouldPlay) {
       for (const layer of state.layers) {
         if (layer.type !== 'video') continue;
-        const item = state.mediaLibrary.find(m => m.id === layer.mediaId);
+        const item = mediaRegistry.get(layer.mediaId);
         const video = item && item.el;
         if (!video) continue;
         const start = Number(layer.startTime) || 0;
@@ -1351,7 +1351,7 @@
         if (!layer.visible || Number(layer.startTime || 0) >= duration ||
             Number(layer.startTime || 0) + Math.max(0, Number(layer.duration) || 0) <= 0) continue;
         if (layer.type !== 'image' && layer.type !== 'video') continue;
-        const item = state.mediaLibrary.find(media => media.id === layer.mediaId);
+        const item = mediaRegistry.get(layer.mediaId);
         if (!item || !item.el) throw new Error('Media pada timeline tidak ditemukan.');
         tasks.push(waitForRenderElement(item.el, layer.type));
       }
@@ -1359,7 +1359,7 @@
       await Promise.all(tasks);
       // Every video begins at its own source time zero; its layer start controls when it enters.
       state.layers.filter(layer => layer.visible && layer.type === 'video').forEach(layer => {
-        const item = state.mediaLibrary.find(media => media.id === layer.mediaId);
+        const item = mediaRegistry.get(layer.mediaId);
         if (item && item.el && Math.abs(item.el.currentTime || 0) > 0.04) {
           try { item.el.currentTime = 0; } catch (e) {}
         }
@@ -1376,7 +1376,7 @@
         if (!layer.visible) continue;
         if (t < layer.startTime || t >= layer.startTime + layer.duration) continue;
         if (layer.type === 'image' || layer.type === 'video') {
-          const item = state.mediaLibrary.find(m => m.id === layer.mediaId);
+          const item = mediaRegistry.get(layer.mediaId);
           if (!item || !item.el) {
             if (strictMedia) throw new Error('Media timeline tidak ditemukan: ' + (layer.name || layer.mediaId || layer.id));
             continue;
@@ -1457,7 +1457,7 @@
     }
 
     window.useMediaItem = (id) => {
-      const item = state.mediaLibrary.find(m => m.id === id);
+      const item = mediaRegistry.get(id);
       if (!item) return;
       if (item.type === 'audio') {
         if (state.audioEl) state.audioEl.pause();
@@ -1907,7 +1907,7 @@
       const waits = [];
       for (const layer of state.layers) {
         if (layer.type !== 'video') continue;
-        const item = state.mediaLibrary.find(media => media.id === layer.mediaId);
+        const item = mediaRegistry.get(layer.mediaId);
         const video = item && item.el;
         if (!video) continue;
         const start = Number(layer.startTime) || 0;
