@@ -7,6 +7,7 @@ const mainActivity = fs.readFileSync('app/src/main/java/com/example/MainActivity
 const nativeEncoder = fs.readFileSync('app/src/main/java/com/example/NativeEncoderCapabilities.kt', 'utf8');
 const nativeVideoEncoder = fs.readFileSync('app/src/main/java/com/example/NativeVideoEncoder.kt', 'utf8');
 const nativeAudioTranscoder = fs.readFileSync('app/src/main/java/com/example/NativeAudioTranscoder.kt', 'utf8');
+const nativeRenderTest = fs.readFileSync('app/src/androidTest/java/com/example/NativeRenderPipelineInstrumentedTest.kt', 'utf8');
 const ids = [...html.matchAll(/\bid=["']([^"']+)["']/g)].map(m => m[1]);
 const duplicates = ids.filter((id, i) => ids.indexOf(id) !== i);
 assert.deepEqual([...new Set(duplicates)], [], 'HTML must not contain duplicate IDs');
@@ -48,6 +49,9 @@ assert.ok(nativeVideoEncoder.includes('signalEndOfInputStream()'), 'Native video
 assert.ok(nativeVideoEncoder.includes('BUFFER_FLAG_CODEC_CONFIG'), 'Native video encoder must exclude codec config buffers from MP4 samples');
 assert.ok(nativeVideoEncoder.includes('audioExtractor') && nativeVideoEncoder.includes('writeAudioSamples()'), 'Native MP4 must include the AAC audio track');
 assert.ok(nativeAudioTranscoder.includes('MediaCodec.createDecoderByType') && nativeAudioTranscoder.includes('MediaCodec.createEncoderByType'), 'Imported audio must be decoded and transcoded to AAC');
+assert.ok(nativeAudioTranscoder.includes('drainAacOutput()'), 'AAC encoder output must be drained while feeding PCM');
+assert.ok(nativeRenderTest.includes('nativeTimelineVideoAndTranscodedAudioProducePlayableMp4Tracks'), 'An end-to-end native MP4 emulator test is required');
+assert.ok(nativeRenderTest.includes('MIMETYPE_VIDEO_AVC') && nativeRenderTest.includes('MIMETYPE_AUDIO_AAC'), 'Emulator test must verify both AVC and AAC tracks');
 assert.ok(mainActivity.includes('fun submitNativeFrame(') && mainActivity.includes('fun finishNativeRender('), 'Android bridge must accept timeline frames and finalize native MP4');
 assert.ok(html.includes('window.onNativeFrameComplete') && html.includes('waitForNativeCallback(\'startNativeRender\''), 'Editor must wait for native frame pipeline callbacks');
 assert.ok(!html.includes('new MediaRecorder(') && !html.includes('canvas.captureStream('), 'Legacy WebView MediaRecorder export must be removed');
