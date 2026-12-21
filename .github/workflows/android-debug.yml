@@ -66,13 +66,13 @@ jobs:
           ANDROID_I_WANT_MY_TCG: yes
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
-          api-level: 30
-          target: default
+          api-level: 35
+          target: google_apis
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 3072 -cores 3
           disable-animations: true
-          emulator-boot-timeout: 480
+          emulator-boot-timeout: 900
           script: timeout 900s gradle :app:connectedDebugAndroidTest --no-daemon --stacktrace
 
       - name: Upload debug APK
