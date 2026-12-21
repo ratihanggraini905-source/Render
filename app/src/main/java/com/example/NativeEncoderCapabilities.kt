@@ -37,12 +37,13 @@ object NativeEncoderCapabilities {
                 } catch (_: Exception) {
                     video.supportedFrameRates
                 }
-                val hardware = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) codec.isHardwareAccelerated else !codec.isSoftwareOnly
+                val hardware = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && codec.isHardwareAccelerated
+                val softwareOnly = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && codec.isSoftwareOnly
                 candidates.put(
                     JSONObject()
                         .put("name", codec.name)
                         .put("hardwareAccelerated", hardware)
-                        .put("softwareOnly", codec.isSoftwareOnly)
+                        .put("softwareOnly", softwareOnly)
                         .put("surfaceInput", surfaceInput)
                         .put("maxWidth", maxWidth)
                         .put("maxHeight", maxHeight)
