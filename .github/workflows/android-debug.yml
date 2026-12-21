@@ -8,6 +8,7 @@ on:
       - test/full-tools-functional-audit
       - feature/frame-locked-render-preflight
       - feature/native-encoder-capability-preflight
+      - feature/native-video-encoder-egl-stage1
   pull_request:
     branches:
       - main
