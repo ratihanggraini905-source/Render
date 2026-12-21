@@ -138,6 +138,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    fun openImportedMedia(path: String): android.webkit.WebResourceResponse? {
+        val uri = importedMediaUris[path] ?: return null
+        val stream = try { contentResolver.openInputStream(uri) } catch (_: Exception) { null } ?: return null
+        val mime = contentResolver.getType(uri) ?: "application/octet-stream"
+        return android.webkit.WebResourceResponse(mime, null, stream)
+    }
+
     private fun getFileName(uri: Uri): String? {
         var name: String? = null
         val cursor = contentResolver.query(uri, null, null, null, null)
@@ -248,20 +255,7 @@ fun WebViewEditorScreen(
         WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
             .addPathHandler("/media/") { path ->
-                val uri = (context as? MainActivity)?.let { activity ->
-                    activity.javaClass.getDeclaredField("importedMediaUris").let { field ->
-                        field.isAccessible = true
-                        @Suppress("UNCHECKED_CAST")
-                        (field.get(activity) as ConcurrentHashMap<String, Uri>)[path]
-                    }
-                } ?: return@addPathHandler null
-                val stream = try { context.contentResolver.openInputStream(uri) } catch (_: Exception) { null }
-                    ?: return@addPathHandler null
-                val mime = context.contentResolver.getType(uri) ?: when {
-                    path.startsWith("native_") -> "application/octet-stream"
-                    else -> "application/octet-stream"
-                }
-                android.webkit.WebResourceResponse(mime, null, stream)
+                (context as? MainActivity)?.openImportedMedia(path)
             }
             .build()
     }
