@@ -1066,7 +1066,26 @@
       const width=cw*.88*(state.viz.scale||1),step=width/count,len=data?data.length:0;
       const sensitivity=(state.viz.sens||1.5)*1.8,glow=Number(state.viz.glow)||0,now=Date.now()*.001;
       if(!Array.isArray(state.viz.barValues)||state.viz.barValues.length!==count)state.viz.barValues=new Array(count).fill(.12);
-      const values=Array.from({length:count},(_,i)=>{const bin=Math.floor(i/count*Math.max(1,len*.78));const raw=data&&len?(data[bin]||0)/255:.18+(Math.sin(now*2.1+i*.31)+1)*.12;const target=Math.max(.025,Math.min(1,raw*sensitivity));const old=state.viz.barValues[i]||.12;const smoothing=Number(state.viz.smooth??.72);state.viz.barValues[i]=old+(target-old)*Math.max(.08,1-smoothing);return state.viz.barValues[i];});
+      const values=Array.from({length:count},(_,i)=>{
+        // Spread every bar across the complete FFT range, including the far-right/high-frequency bins.
+        const position=count>1?i/(count-1):0;
+        const bin=Math.min(Math.max(0,len-1),Math.floor(Math.pow(position,1.35)*Math.max(1,len-1)));
+        const nextBin=Math.min(Math.max(0,len-1),bin+Math.max(1,Math.floor(len/count)));
+        let raw;
+        if(data&&len){
+          let peak=0;
+          for(let b=bin;b<=nextBin;b++) peak=Math.max(peak,(data[b]||0)/255);
+          // Compression lifts quieter high-frequency bands without making every bar identical.
+          raw=Math.sqrt(peak);
+        }else{
+          raw=.16+(Math.sin(now*2.1+i*.31)+1)*.16;
+        }
+        const target=Math.max(.035,Math.min(1,raw*sensitivity));
+        const previous=Number.isFinite(state.viz.barValues[i])?state.viz.barValues[i]:.12;
+        const smoothing=Number(state.viz.smooth??.72);
+        state.viz.barValues[i]=previous+(target-previous)*Math.max(.12,1-smoothing);
+        return state.viz.barValues[i];
+      });
       const color=i=>state.viz.colorMode==='gold'?'#d4af37':state.viz.colorMode==='custom'?state.viz.customColor:'hsl('+((i/count*320+now*22)%360)+',100%,60%)';
       const radius=Math.min(cw,ch)*.19,barW=Math.max(2,step*.72),point=(r,a)=>({x:Math.cos(a)*r,y:Math.sin(a)*r});
       targetCtx.save();targetCtx.translate(cx,cy);targetCtx.rotate((state.viz.rotation||0)*Math.PI/180);targetCtx.shadowBlur=glow;
