@@ -1316,6 +1316,9 @@
         ? !!(el.complete && el.naturalWidth > 0)
         : el.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
       if (isReady()) return Promise.resolve();
+      if (kind !== 'image' && el.readyState === 0) {
+        try { el.load(); } catch (e) {}
+      }
       return new Promise((resolve, reject) => {
         let settled = false;
         const cleanup = () => {
