@@ -29,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.example.ui.theme.MyApplicationTheme
-import java.io.InputStream
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
@@ -97,13 +96,18 @@ class MainActivity : ComponentActivity() {
             else -> "application/octet-stream"
         }
 
-        // Copy content to cache or read to base64/data url
-        val dataUrl = uriToDataUrl(uri, mimeType)
-        if (dataUrl != null) {
-            val id = "native_${UUID.randomUUID().toString().substring(0, 8)}"
-            webViewRef?.post {
-                webViewRef?.evaluateJavascript("window.addMediaFromAndroid('$id', '$type', '$fileName', '$dataUrl', 10);", null)
-            }
+        // Pass the granted content URI directly to WebView; never expand large media into Base64.
+        val contentUri = uri.toString()
+        val id = "native_${UUID.randomUUID().toString().substring(0, 8)}"
+        val safeId = org.json.JSONObject.quote(id)
+        val safeType = org.json.JSONObject.quote(type)
+        val safeName = org.json.JSONObject.quote(fileName)
+        val safeUri = org.json.JSONObject.quote(contentUri)
+        webViewRef?.post {
+            webViewRef?.evaluateJavascript(
+                "window.addMediaFromAndroid($safeId, $safeType, $safeName, $safeUri, 0);",
+                null
+            )
         }
     }
 
@@ -117,18 +121,6 @@ class MainActivity : ComponentActivity() {
             }
         }
         return name
-    }
-
-    private fun uriToDataUrl(uri: Uri, mimeType: String): String? {
-        return try {
-            val inputStream: InputStream = contentResolver.openInputStream(uri) ?: return null
-            val bytes = inputStream.readBytes()
-            inputStream.close()
-            val base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-            "data:$mimeType;base64,$base64"
-        } catch (e: Exception) {
-            null
-        }
     }
 
     private fun saveVideoToGallery(videoBytes: ByteArray, title: String) {
