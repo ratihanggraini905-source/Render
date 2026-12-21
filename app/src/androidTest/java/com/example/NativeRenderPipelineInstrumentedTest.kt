@@ -194,11 +194,11 @@ class NativeRenderPipelineInstrumentedTest {
     fun timelineAudioMixerCombinesOverlappingClipsAtProjectOffsets() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val first = File(context.cacheDir, "timeline-mix-first.wav")
-        val second = File(context.cacheDir, "timeline-mix-second.wav")
+        val second = File(context.cacheDir, "timeline-mix-second.m4a")
         val output = File(context.cacheDir, "timeline-mix-output.m4a")
         try {
             createWavFixture(first, durationSeconds = 1)
-            createWavFixture(second, durationSeconds = 1)
+            createAacFixture(context, second, durationUs = 1_000_000L)
             NativeAudioTimelineMixer.mixToAac(
                 context = context,
                 clips = listOf(
