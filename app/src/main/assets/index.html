@@ -1483,7 +1483,8 @@
         showToast(`Audio aktif: ${item.name}`);
         return;
       }
-      const newLayer = { id: nextId('lyr'), mediaId: item.id, type: item.type, name: item.name, visible: true, startTime: 0, duration: 10 };
+      const sourceDuration = Number(item.duration);
+      const newLayer = { id: nextId('lyr'), mediaId: item.id, type: item.type, name: item.name, visible: true, startTime: 0, duration: Number.isFinite(sourceDuration) && sourceDuration > 0 ? sourceDuration : 10 };
       pushHistory();
       state.layers.push(newLayer);
       state.selectedLayerId = newLayer.id;
