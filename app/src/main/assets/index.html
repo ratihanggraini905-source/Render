@@ -779,6 +779,7 @@
       state.duration = saved.duration || state.duration;
       state.layers = Array.isArray(saved.layers) ? saved.layers : [];
       if (Array.isArray(saved.mediaIds)) state.mediaLibrary = saved.mediaIds.map(id => mediaRegistry.get(id)).filter(Boolean);
+      syncAudioPreviewSelection();
       renderMediaList();
       if (saved.viz) Object.assign(state.viz, saved.viz);
       document.getElementById('aspectSelect').value = state.aspect;
@@ -1517,6 +1518,8 @@
       pushHistory();
       state.mediaLibrary = state.mediaLibrary.filter(m => m.id !== id);
       state.layers = state.layers.filter(l => l.mediaId !== id);
+      if (state.activeAudioId === id) state.activeAudioId = null;
+      syncAudioPreviewSelection();
       renderMediaList();
       renderLayerList();
       drawFrame();
@@ -1568,14 +1571,44 @@
 
     window.toggleLayerVis = (id) => {
       const l = state.layers.find(x => x.id === id);
-      if (l) { pushHistory(); l.visible = !l.visible; renderLayerList(); drawFrame(); }
+      if (l) {
+        pushHistory();
+        l.visible = !l.visible;
+        if (l.type === 'audio') syncAudioPreviewSelection();
+        renderLayerList();
+        drawFrame();
+      }
     };
     window.deleteLayer = (id) => {
+      const removed = state.layers.find(layer => layer.id === id);
       pushHistory();
       state.layers = state.layers.filter(l => l.id !== id);
+      if (removed && removed.type === 'audio' && state.activeAudioId === removed.mediaId) state.activeAudioId = null;
+      if (removed && removed.type === 'audio') syncAudioPreviewSelection();
       renderLayerList();
       drawFrame();
     };
+
+    function syncAudioPreviewSelection() {
+      const layer = state.layers.find(item => item.type === 'audio' && item.visible && item.mediaId === state.activeAudioId)
+        || state.layers.find(item => item.type === 'audio' && item.visible);
+      if (!layer) {
+        if (state.audioEl) state.audioEl.pause();
+        state.audioEl = null;
+        state.activeAudioId = null;
+        try { if (audioEngine.source) audioEngine.source.disconnect(); } catch (e) {}
+        audioEngine.source = null;
+        audioEngine.offlineFreqData = null;
+        return;
+      }
+      const item = mediaRegistry.get(layer.mediaId);
+      if (!item || !item.el) return;
+      if (state.audioEl && state.audioEl !== item.el) state.audioEl.pause();
+      state.audioEl = item.el;
+      state.activeAudioId = item.id;
+      state.audioEl.muted = false;
+      audioEngine.attachAudioElement(state.audioEl);
+    }
 
     function presetIconMarkup(index) {
       const hue = (index * 47 + 185) % 360;
