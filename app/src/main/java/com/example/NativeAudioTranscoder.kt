@@ -8,6 +8,7 @@ import android.media.MediaMuxer
 import android.net.Uri
 import java.io.File
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 /**
  * Converts the active editor audio source to AAC in an MP4-compatible temporary file.
