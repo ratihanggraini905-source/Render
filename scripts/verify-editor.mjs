@@ -64,4 +64,14 @@ assert.ok(html.includes('window.onNativeFrameComplete') && html.includes('waitFo
 assert.ok(!html.includes('new MediaRecorder(') && !html.includes('canvas.captureStream('), 'Legacy WebView MediaRecorder export must be removed');
 assert.ok(!mainActivity.includes('fun saveRenderedVideo(') && !mainActivity.includes('saveVideoToGallery(videoBytes'), 'Legacy base64 MP4 save bridge must be removed');
 assert.ok(!html.includes('<option value="h265">'), 'Unsupported H.265 option must not be offered');
+assert.ok(html.includes('function presetIconMarkup('), 'RGB preset choices must render visual previews');
+const presetModesMatch = html.match(/const presetModes = \[(.*?)\];/s);
+assert.ok(presetModesMatch, 'Expected the 40 RGB preset mode list');
+const presetModes = [...presetModesMatch[1].matchAll(/'([^']+)'/g)].map(match => match[1]);
+assert.equal(presetModes.length, 40, 'RGB Visualizer must expose 40 presets');
+assert.equal(new Set(presetModes).size, 40, 'All 40 RGB presets must map to distinct modes');
+assert.equal([...html.matchAll(/class="viz-overlay-pick/g)].length, 4, 'Overlay Visualizer must expose exactly four preview choices');
+for (const label of ['Radial', 'RGB Bars', 'LED Grid', 'Dot Matrix']) {
+  assert.ok(html.includes('>' + label + '</span>'), 'Missing overlay preview: ' + label);
+}
 console.log(`PASS: ${scripts.length} inline script(s), ${ids.length} unique DOM IDs, DOM references and tool contracts.`);
