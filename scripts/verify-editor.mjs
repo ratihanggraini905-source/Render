@@ -18,8 +18,8 @@ for (const [index, source] of scripts.entries()) {
 }
 
 const required = [
-  'function drawVisualizer(', 'function drawFrame(', 'async function startWebRender(',
-  "const mode = state.viz.mode || 'bars'", "const anim = layer.anim || 'none'",
+  'function drawVisualizer(', 'function drawVisualizerOverlay(', 'function drawFrame(', 'async function startWebRender(',
+  "const mode=state.viz.mode||'bars'", "const anim = layer.anim || 'none'",
   'renderResolution', 'renderFps', 'renderAspect', 'renderVideoQuality',
   'renderAudioQuality', 'renderBitrateSlider', 'restoreCanvasSize',
   'btnImportVideo', 'btnImportImage', 'btnImportAudio', 'btnToggleMic',
