@@ -337,18 +337,18 @@
         <button type="button" id="btnImportVideo" class="dark-btn rounded-xl py-2.5 px-1 flex flex-col items-center justify-center gap-1 cursor-pointer text-[10px]">
           <i class="fa-solid fa-video text-[#fbe89e] text-sm"></i>
           <span>Import Video</span>
-          <input id="inputVideo" type="file" accept="video/*" multiple class="hidden" />
         </button>
         <button type="button" id="btnImportImage" class="dark-btn rounded-xl py-2.5 px-1 flex flex-col items-center justify-center gap-1 cursor-pointer text-[10px]">
           <i class="fa-solid fa-image text-[#fbe89e] text-sm"></i>
           <span>Import Foto</span>
-          <input id="inputImage" type="file" accept="image/*" multiple class="hidden" />
         </button>
         <button type="button" id="btnImportAudio" class="dark-btn rounded-xl py-2.5 px-1 flex flex-col items-center justify-center gap-1 cursor-pointer text-[10px]">
           <i class="fa-solid fa-music text-[#fbe89e] text-sm"></i>
           <span>Import Musik</span>
-          <input id="inputAudio" type="file" accept="audio/*" multiple class="hidden" />
         </button>
+        <input id="inputVideo" type="file" accept="video/*" multiple class="hidden" />
+        <input id="inputImage" type="file" accept="image/*" multiple class="hidden" />
+        <input id="inputAudio" type="file" accept="audio/*" multiple class="hidden" />
       </div>
 
       <div class="dark-card rounded-xl p-2.5 space-y-2 text-[10px]">
@@ -700,7 +700,7 @@
       isRendering: false,
       renderCancelled: false,
       viz: {
-        enabled: true,
+        enabled: false,
         selected: false,
         preset: 0,
         mode: 'bars',
@@ -875,8 +875,8 @@
     window.addMediaFromAndroid = function(id, type, name, dataUrl, duration) {
       if (type === 'image') {
         const img = new Image();
-        img.onload = () => drawFrame();
-        img.onerror = () => showToast('Gagal membaca gambar. Periksa izin akses file.');
+        img.onload = () => { drawFrame(); showToast('Foto berhasil dimuat ke editor.'); };
+        img.onerror = () => showToast('Gagal membaca gambar. Periksa izin file atau format gambar.');
         img.src = dataUrl;
         const item = { id: id || nextId('img'), type: 'image', name: name || 'Image', url: dataUrl, el: img, duration: duration || 5 };
         state.mediaLibrary.push(item);
@@ -888,7 +888,8 @@
         v.muted = true;
         v.playsInline = true;
         v.preload = 'metadata';
-        v.onerror = () => showToast('Gagal membaca video. Format mungkin tidak didukung perangkat.');
+        v.onerror = () => showToast('Gagal membaca video. Periksa izin file atau format video.');
+        v.load();
         const item = { id: id || nextId('vid'), type: 'video', name: name || 'Video', url: dataUrl, el: v, duration: duration || 10 };
         state.mediaLibrary.push(item);
         mediaRegistry.set(item.id, item);
@@ -899,13 +900,15 @@
             if (layer) { layer.duration = item.duration; renderLayerList(); }
           }
         };
-        v.onloadeddata = () => { try { if (v.currentTime === 0) v.currentTime = 0.01; } catch (e) {} drawFrame(); };
+        v.onloadeddata = () => { try { if (v.currentTime === 0) v.currentTime = 0.01; } catch (e) {} drawFrame(); showToast('Video berhasil dimuat ke editor.'); };
         window.useMediaItem(item.id);
       } else if (type === 'audio') {
         const a = new Audio();
-        a.src = dataUrl;
         a.preload = 'metadata';
-        a.onerror = () => showToast('Gagal membaca audio. Format mungkin tidak didukung perangkat.');
+        a.crossOrigin = 'anonymous';
+        a.onerror = () => showToast('Gagal membaca audio. Periksa izin file atau format audio.');
+        a.src = dataUrl;
+        a.load();
         const item = { id: id || nextId('aud'), type: 'audio', name: name || 'Audio', url: dataUrl, el: a, duration: duration || 0 };
         state.mediaLibrary.push(item);
         mediaRegistry.set(item.id, item);
@@ -924,7 +927,7 @@
         window.useMediaItem(item.id);
       }
       renderMediaList();
-      showToast(`Berhasil import: ${name}`);
+      if (type === 'audio') showToast(`Audio ditambahkan: ${name}`);
     };
 
     function showToast(msg) {
