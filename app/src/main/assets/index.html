@@ -1115,7 +1115,7 @@
       });
       const color=i=>state.viz.colorMode==='gold'?'#d4af37':state.viz.colorMode==='custom'?state.viz.customColor:'hsl('+((i/count*320+now*22)%360)+',100%,60%)';
       const radius=Math.min(cw,ch)*.19,barW=Math.max(2,step*.72),point=(r,a)=>({x:Math.cos(a)*r,y:Math.sin(a)*r});
-      targetCtx.save();targetCtx.translate(cx,cy);targetCtx.rotate((state.viz.rotation||0)*Math.PI/180);targetCtx.shadowBlur=Math.min(6,glow*.35);
+      targetCtx.save();targetCtx.translate(cx,cy);targetCtx.rotate((state.viz.rotation||0)*Math.PI/180);targetCtx.shadowBlur=fastMode?0:Math.min(6,glow*.35);
       if(mode==='line'||mode==='dualwave'||mode==='ribbon'){
         const waves=mode==='dualwave'?2:1;
         for(let w=0;w<waves;w++){targetCtx.beginPath();for(let i=0;i<count;i++){const x=-width/2+i*step,y=(mode==='dualwave'?(w===0?-1:1):1)*values[i]*ch*.34*Math.sin(i/count*Math.PI*5+now*2+w*Math.PI);if(i===0)targetCtx.moveTo(x,y);else targetCtx.lineTo(x,y);}targetCtx.strokeStyle=color(w*count/2);targetCtx.lineWidth=mode==='ribbon'?Math.max(5,ch*.018):3.2;targetCtx.lineCap='round';targetCtx.stroke();if(mode==='ribbon'){targetCtx.globalAlpha=.18;targetCtx.lineTo(width/2,0);targetCtx.lineTo(-width/2,0);targetCtx.closePath();targetCtx.fillStyle=color(2);targetCtx.fill();targetCtx.globalAlpha=1;}}
@@ -1193,7 +1193,7 @@
       targetCtx.restore();
     }
 
-    function drawVisualizerOverlay(targetCtx, cw, ch) {
+    function drawVisualizerOverlay(targetCtx, cw, ch, fastMode = false) {
       const mode = Number(state.viz.overlayMode) || 0;
       if (!mode) return;
       const freq = audioEngine.getFreq(), bins = 64, now = Date.now() * 0.001;
@@ -1220,7 +1220,7 @@
           targetCtx.beginPath(); targetCtx.moveTo(x1, y1); targetCtx.lineTo(x2, y2);
           targetCtx.strokeStyle = 'hsla(' + hue + ',100%,56%,.96)';
           targetCtx.lineWidth = Math.max(1, w * .0017);
-          targetCtx.shadowColor = targetCtx.strokeStyle; targetCtx.shadowBlur = .8 + e * 1.0; targetCtx.stroke();
+          targetCtx.shadowColor = targetCtx.strokeStyle; targetCtx.shadowBlur = fastMode ? 0 : .8 + e * 1.0; targetCtx.stroke();
           if (e > .56) {
             targetCtx.beginPath(); targetCtx.moveTo(ox * innerX * 1.05, oy * innerY * 1.05);
             targetCtx.lineTo(ox * rx * (spike + .12), oy * ry * (spike + .12));
@@ -1236,7 +1236,7 @@
           for (let j = 0; j < active; j++) {
             const y = -(j + 1) * unit;
             targetCtx.fillStyle = 'hsl(' + hue + ',100%,' + (48 + j / rows * 18) + '%)';
-            targetCtx.shadowColor = targetCtx.fillStyle; targetCtx.shadowBlur = .7;
+            targetCtx.shadowColor = targetCtx.fillStyle; targetCtx.shadowBlur = fastMode ? 0 : .7;
             targetCtx.fillRect(x, y + gap * .5, cell - gap, unit - gap);
             targetCtx.globalAlpha = .22;
             targetCtx.fillRect(x, -y + 2, cell - gap, (unit - gap) * .72);
@@ -1270,7 +1270,7 @@
           for (let j = 0; j < active; j++) {
             const y = -(j + 1) * unit;
             targetCtx.fillStyle = 'hsla(' + hue + ',100%,' + (57 + j / rows * 20) + '%,.94)';
-            targetCtx.shadowColor = '#c94cff'; targetCtx.shadowBlur = j > active - 2 ? 1 : 0;
+            targetCtx.shadowColor = '#c94cff'; targetCtx.shadowBlur = fastMode ? 0 : (j > active - 2 ? 1 : 0);
             targetCtx.fillRect(x, y, Math.max(1, cell * .72), Math.max(1.2, unit * .7));
             targetCtx.globalAlpha = .2;
             targetCtx.fillRect(x, -y + 2, Math.max(1, cell * .72), Math.max(1.2, unit * .55));
@@ -1297,7 +1297,7 @@
       }
 
       drawVisualizer(targetCtx, cw, ch, fastMode);
-      drawVisualizerOverlay(targetCtx, cw, ch);
+      drawVisualizerOverlay(targetCtx, cw, ch, fastMode);
 
       for (let i = 0; i < state.layers.length; i++) {
         const layer = state.layers[i];
@@ -1315,7 +1315,7 @@
         else if (anim === 'slide') animOffsetX = (1-progress) * -Math.min(cw * 0.25, 120);
         targetCtx.globalAlpha = Math.max(0, Math.min(1, Number(layer.opacity ?? 1) * animAlpha));
         targetCtx.shadowColor = layer.shadowBlur > 0 ? (layer.color || '#000000') : 'transparent';
-        targetCtx.shadowBlur = Math.max(0, Number(layer.shadowBlur) || 0);
+        targetCtx.shadowBlur = fastMode ? 0 : Math.max(0, Number(layer.shadowBlur) || 0);
         const px = (cw * (layer.x ?? 50)) / 100;
         const py = (ch * (layer.y ?? 20)) / 100;
         targetCtx.translate(px + animOffsetX, py + animOffsetY);
@@ -1776,7 +1776,7 @@
       const restoreCanvasSize = () => {
         canvas.width = previousCanvasSize.width;
         canvas.height = previousCanvasSize.height;
-        drawFrame(ctx, canvas.width, canvas.height, state.currentTime, false);
+        drawFrame(ctx, canvas.width, canvas.height, state.currentTime, state.isRendering);
       };
       const canvasStream = canvas.captureStream(fps);
       let stream = canvasStream;
