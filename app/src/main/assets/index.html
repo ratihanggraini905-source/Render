@@ -1530,14 +1530,41 @@
         return;
       }
       box.innerHTML = state.layers.map((layer, idx) => `
-        <div class="dark-card rounded-xl p-2 flex items-center justify-between text-[10px]">
-          <span class="text-white font-semibold truncate">${layer.name}</span>
-          <div class="flex items-center gap-1">
-            <button onclick="toggleLayerVis('${layer.id}')" class="dark-btn px-2 py-0.5 rounded"><i class="fa-solid ${layer.visible ? 'fa-eye text-[#fbe89e]' : 'fa-eye-slash text-gray-500'}"></i></button>
-            <button onclick="deleteLayer('${layer.id}')" class="text-red-300 px-2 py-0.5"><i class="fa-solid fa-trash"></i></button>
+        <div class="dark-card rounded-xl p-2 flex flex-col gap-1.5 text-[10px]">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-white font-semibold truncate">${layer.name}</span>
+            <div class="flex items-center gap-1 shrink-0">
+              <button onclick="toggleLayerVis('${layer.id}')" class="dark-btn px-2 py-0.5 rounded"><i class="fa-solid ${layer.visible ? 'fa-eye text-[#fbe89e]' : 'fa-eye-slash text-gray-500'}"></i></button>
+              <button onclick="deleteLayer('${layer.id}')" class="text-red-300 px-2 py-0.5"><i class="fa-solid fa-trash"></i></button>
+            </div>
           </div>
+          ${layer.type === 'audio' ? `
+            <div class="grid grid-cols-4 gap-1 text-[9px] text-muted-gold">
+              <label>Mulai (s)<input type="number" min="0" step="0.1" value="${Number(layer.startTime || 0)}" onchange="updateAudioLayer('${layer.id}','startTime',this.value)" class="w-full rounded px-1 py-1 text-white bg-black/40"></label>
+              <label>Potong awal<input type="number" min="0" step="0.1" value="${Number(layer.trimStart || 0)}" onchange="updateAudioLayer('${layer.id}','trimStart',this.value)" class="w-full rounded px-1 py-1 text-white bg-black/40"></label>
+              <label>Potong akhir<input type="number" min="0.1" step="0.1" value="${Number(layer.trimEnd || layer.duration || 0)}" onchange="updateAudioLayer('${layer.id}','trimEnd',this.value)" class="w-full rounded px-1 py-1 text-white bg-black/40"></label>
+              <label>Gain<input type="number" min="0" max="2" step="0.1" value="${Number(layer.gain ?? 1)}" onchange="updateAudioLayer('${layer.id}','gain',this.value)" class="w-full rounded px-1 py-1 text-white bg-black/40"></label>
+            </div>` : ''}
         </div>`).join('');
     }
+
+    window.updateAudioLayer = (id, field, rawValue) => {
+      const layer = state.layers.find(item => item.id === id && item.type === 'audio');
+      if (!layer || !['startTime', 'trimStart', 'trimEnd', 'gain'].includes(field)) return;
+      const value = Number(rawValue);
+      if (!Number.isFinite(value)) { renderLayerList(); return; }
+      pushHistory();
+      if (field === 'startTime') layer.startTime = Math.max(0, value);
+      if (field === 'trimStart') layer.trimStart = Math.max(0, Math.min(value, Number(layer.trimEnd || layer.duration || 0) - 0.1));
+      if (field === 'trimEnd') layer.trimEnd = Math.max(Number(layer.trimStart || 0) + 0.1, value);
+      if (field === 'gain') layer.gain = Math.max(0, Math.min(2, value));
+      if (field === 'trimStart' || field === 'trimEnd') layer.duration = Math.max(0.1, Number(layer.trimEnd) - Number(layer.trimStart || 0));
+      state.duration = Math.max(Number(state.duration) || 0, Number(layer.startTime || 0) + Number(layer.duration || 0));
+      document.getElementById('timelineScrubber').max = String(state.duration);
+      document.getElementById('durationInput').value = Math.ceil(state.duration);
+      renderLayerList();
+      drawFrame();
+    };
 
     window.toggleLayerVis = (id) => {
       const l = state.layers.find(x => x.id === id);
