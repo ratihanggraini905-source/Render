@@ -1,0 +1,165 @@
+package com.example
+
+import android.content.Context
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMuxer
+import android.net.Uri
+import java.io.File
+import java.nio.ByteBuffer
+
+/**
+ * Converts the active editor audio source to AAC in an MP4-compatible temporary file.
+ * Decoding/encoding runs off the UI thread and preserves source presentation timestamps.
+ */
+object NativeAudioTranscoder {
+    fun transcode(context: Context, source: Uri, output: File, maxDurationUs: Long) {
+        require(maxDurationUs > 0L) { "Durasi audio tidak valid" }
+        output.parentFile?.let { if (!it.exists()) check(it.mkdirs()) }
+        val extractor = MediaExtractor()
+        var decoder: MediaCodec? = null
+        var encoder: MediaCodec? = null
+        var muxer: MediaMuxer? = null
+        var muxerStarted = false
+        var trackIndex = -1
+        try {
+            extractor.setDataSource(context, source, null)
+            val audioTrack = (0 until extractor.trackCount).firstOrNull {
+                extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+            } ?: error("File yang dipilih tidak memiliki track audio")
+            extractor.selectTrack(audioTrack)
+            val inputFormat = extractor.getTrackFormat(audioTrack)
+            val inputMime = inputFormat.getString(MediaFormat.KEY_MIME) ?: error("Format audio tidak dikenal")
+            val sampleRate = inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            val channels = inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceIn(1, 2)
+            val maxInput = if (inputFormat.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE))
+                inputFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE).coerceAtLeast(64 * 1024) else 256 * 1024
+
+            val outputFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, channels).apply {
+                setInteger(MediaFormat.KEY_AAC_PROFILE, android.media.MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+                setInteger(MediaFormat.KEY_BIT_RATE, 192_000)
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, maxInput)
+            }
+            decoder = MediaCodec.createDecoderByType(inputMime).also {
+                it.configure(inputFormat, null, null, 0)
+                it.start()
+            }
+            encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC).also {
+                it.configure(outputFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                it.start()
+            }
+            muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+
+            val decodeInfo = MediaCodec.BufferInfo()
+            val encodeInfo = MediaCodec.BufferInfo()
+            var decoderInputDone = false
+            var decoderOutputDone = false
+            var encoderInputDone = false
+            var encoderOutputDone = false
+
+            while (!encoderOutputDone) {
+                if (!decoderInputDone) {
+                    val inputIndex = decoder!!.dequeueInputBuffer(10_000L)
+                    if (inputIndex >= 0) {
+                        val inputBuffer = decoder!!.getInputBuffer(inputIndex) ?: error("Input decoder tidak tersedia")
+                        inputBuffer.clear()
+                        val sampleTime = extractor.sampleTime
+                        if (sampleTime < 0L || sampleTime >= maxDurationUs) {
+                            decoder!!.queueInputBuffer(inputIndex, 0, 0, maxDurationUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            decoderInputDone = true
+                        } else {
+                            val size = extractor.readSampleData(inputBuffer, 0)
+                            if (size < 0) {
+                                decoder!!.queueInputBuffer(inputIndex, 0, 0, sampleTime, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                decoderInputDone = true
+                            } else {
+                                decoder!!.queueInputBuffer(inputIndex, 0, size, sampleTime, extractor.sampleFlags)
+                                extractor.advance()
+                            }
+                        }
+                    }
+                }
+
+                if (!decoderOutputDone) {
+                    val outputIndex = decoder!!.dequeueOutputBuffer(decodeInfo, 10_000L)
+                    when {
+                        outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> Unit
+                        outputIndex >= 0 -> {
+                            val pcm = decoder!!.getOutputBuffer(outputIndex)
+                            val eos = (decodeInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+                            if (decodeInfo.size > 0 && pcm != null && !encoderInputDone) {
+                                pcm.position(decodeInfo.offset)
+                                pcm.limit(decodeInfo.offset + decodeInfo.size)
+                                var queued = false
+                                while (!queued) {
+                                    val encoderInput = encoder!!.dequeueInputBuffer(10_000L)
+                                    if (encoderInput >= 0) {
+                                        val target = encoder!!.getInputBuffer(encoderInput) ?: error("Input AAC tidak tersedia")
+                                        target.clear()
+                                        check(pcm.remaining() <= target.remaining()) { "Blok PCM melebihi kapasitas encoder AAC" }
+                                        target.put(pcm)
+                                        encoder!!.queueInputBuffer(encoderInput, 0, decodeInfo.size, decodeInfo.presentationTimeUs, 0)
+                                        queued = true
+                                    }
+                                }
+                            }
+                            decoder!!.releaseOutputBuffer(outputIndex, false)
+                            if (eos) {
+                                decoderOutputDone = true
+                                if (!encoderInputDone) {
+                                    var queued = false
+                                    while (!queued) {
+                                        val encoderInput = encoder!!.dequeueInputBuffer(10_000L)
+                                        if (encoderInput >= 0) {
+                                            encoder!!.queueInputBuffer(encoderInput, 0, 0, maxDurationUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                            queued = true
+                                            encoderInputDone = true
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                while (true) {
+                    val outputIndex = encoder!!.dequeueOutputBuffer(encodeInfo, 0L)
+                    when {
+                        outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> break
+                        outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            check(!muxerStarted) { "Format AAC berubah lebih dari sekali" }
+                            trackIndex = muxer!!.addTrack(encoder!!.outputFormat)
+                            muxer!!.start()
+                            muxerStarted = true
+                        }
+                        outputIndex >= 0 -> {
+                            val encoded = encoder!!.getOutputBuffer(outputIndex)
+                            if (encodeInfo.size > 0 && encoded != null &&
+                                (encodeInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                                check(muxerStarted) { "Format AAC belum siap" }
+                                encoded.position(encodeInfo.offset)
+                                encoded.limit(encodeInfo.offset + encodeInfo.size)
+                                muxer!!.writeSampleData(trackIndex, encoded, encodeInfo)
+                            }
+                            encoderOutputDone = (encodeInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+                            encoder!!.releaseOutputBuffer(outputIndex, false)
+                        }
+                    }
+                }
+            }
+            check(muxerStarted) { "Audio AAC tidak berhasil dibuat" }
+        } catch (error: Throwable) {
+            output.delete()
+            throw error
+        } finally {
+            try { decoder?.stop() } catch (_: Exception) {}
+            try { decoder?.release() } catch (_: Exception) {}
+            try { encoder?.stop() } catch (_: Exception) {}
+            try { encoder?.release() } catch (_: Exception) {}
+            try { if (muxerStarted) muxer?.stop() } catch (_: Exception) {}
+            try { muxer?.release() } catch (_: Exception) {}
+            extractor.release()
+        }
+    }
+}
