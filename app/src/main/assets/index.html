@@ -1791,9 +1791,9 @@
         const selected = info && info.selected;
         if (info && info.supported && selected) {
           const type = selected.hardwareAccelerated ? 'hardware' : 'software';
-          target.textContent = 'Encoder Android: AVC ' + type + ' ' + selected.name + ' • batas terdeteksi ' + selected.maxWidth + '×' + selected.maxHeight + ', ' + selected.maxFps + ' FPS. Jalur render native belum aktif.';
+          target.textContent = 'Encoder Android: AVC ' + type + ' ' + selected.name + ' • batas terdeteksi ' + selected.maxWidth + '×' + selected.maxHeight + ', ' + selected.maxFps + ' FPS. Jalur render native aktif.';
         } else {
-          target.textContent = 'Encoder Android: input Surface AVC tidak ditemukan; ekspor sementara memakai WebView.';
+          target.textContent = 'Encoder Android: input Surface AVC tidak ditemukan. Ekspor native tidak dapat dijalankan pada perangkat ini.';
         }
       };
 
