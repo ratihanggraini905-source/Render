@@ -70,9 +70,9 @@ jobs:
           target: default
           arch: x86_64
           profile: pixel_2
-          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data -memory 2048 -cores 2
-          disable-animations: false
-          emulator-boot-timeout: 600
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 3072 -cores 3
+          disable-animations: true
+          emulator-boot-timeout: 480
           script: timeout 900s gradle :app:connectedDebugAndroidTest --no-daemon --stacktrace
 
       - name: Upload debug APK
