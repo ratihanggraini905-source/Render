@@ -442,7 +442,7 @@
           <button id="btnVizBarsPlus" type="button" class="dark-btn w-9 h-9 rounded-lg flex items-center justify-center text-sm font-bold text-[#fbe89e]" aria-label="Tambah jumlah batang">+</button>
         </div>
         <div class="flex items-center gap-2"><span class="w-16 text-muted-gold">Jumlah Bar</span><input id="vizBars" type="range" min="8" max="192" step="1" value="48" class="flex-1" /><span id="vizBarsVal" class="w-8 text-right font-mono">48</span></div>
-        <div class="flex items-center gap-2"><span class="w-16 text-muted-gold">Glow</span><input id="vizGlow" type="range" min="0" max="24" step="1" value="12" class="flex-1" /><span id="vizGlowVal" class="w-8 text-right font-mono">12</span></div>
+        <div class="flex items-center gap-2"><span class="w-16 text-muted-gold">Glow</span><input id="vizGlow" type="range" min="0" max="12" step="1" value="4" class="flex-1" /><span id="vizGlowVal" class="w-8 text-right font-mono">12</span></div>
         <div class="flex items-center gap-2"><span class="w-16 text-muted-gold">Skala</span><input id="vizScale" type="range" min="0.4" max="2.5" step="0.05" value="1" class="flex-1" /><span id="vizScaleVal" class="w-8 text-right font-mono">1</span></div>
         <div class="flex items-center gap-2"><span class="w-16 text-muted-gold">Posisi Y</span><input id="vizY" type="range" min="10" max="95" step="1" value="55" class="flex-1" /><span id="vizYVal" class="w-8 text-right font-mono">55%</span></div>
         <div class="flex items-center justify-between pt-1">
@@ -722,7 +722,7 @@
         sens: 1.0,
         smooth: 0.78,
         bars: 48,
-        glow: 12,
+        glow: 4,
         scale: 1.0,
         thick: 0.88,
         x: 50,
@@ -1092,7 +1092,7 @@
       });
       const color=i=>state.viz.colorMode==='gold'?'#d4af37':state.viz.colorMode==='custom'?state.viz.customColor:'hsl('+((i/count*320+now*22)%360)+',100%,60%)';
       const radius=Math.min(cw,ch)*.19,barW=Math.max(2,step*.72),point=(r,a)=>({x:Math.cos(a)*r,y:Math.sin(a)*r});
-      targetCtx.save();targetCtx.translate(cx,cy);targetCtx.rotate((state.viz.rotation||0)*Math.PI/180);targetCtx.shadowBlur=glow;
+      targetCtx.save();targetCtx.translate(cx,cy);targetCtx.rotate((state.viz.rotation||0)*Math.PI/180);targetCtx.shadowBlur=Math.min(6,glow*.35);
       if(mode==='line'||mode==='dualwave'||mode==='ribbon'){
         const waves=mode==='dualwave'?2:1;
         for(let w=0;w<waves;w++){targetCtx.beginPath();for(let i=0;i<count;i++){const x=-width/2+i*step,y=(mode==='dualwave'?(w===0?-1:1):1)*values[i]*ch*.34*Math.sin(i/count*Math.PI*5+now*2+w*Math.PI);if(i===0)targetCtx.moveTo(x,y);else targetCtx.lineTo(x,y);}targetCtx.strokeStyle=color(w*count/2);targetCtx.lineWidth=mode==='ribbon'?Math.max(5,ch*.018):3.2;targetCtx.lineCap='round';targetCtx.stroke();if(mode==='ribbon'){targetCtx.globalAlpha=.18;targetCtx.lineTo(width/2,0);targetCtx.lineTo(-width/2,0);targetCtx.closePath();targetCtx.fillStyle=color(2);targetCtx.fill();targetCtx.globalAlpha=1;}}
@@ -1157,7 +1157,7 @@
           targetCtx.beginPath(); targetCtx.moveTo(x1, y1); targetCtx.lineTo(x2, y2);
           targetCtx.strokeStyle = 'hsla(' + hue + ',100%,56%,.96)';
           targetCtx.lineWidth = Math.max(1, w * .0017);
-          targetCtx.shadowColor = targetCtx.strokeStyle; targetCtx.shadowBlur = 2 + e * 3; targetCtx.stroke();
+          targetCtx.shadowColor = targetCtx.strokeStyle; targetCtx.shadowBlur = .8 + e * 1.0; targetCtx.stroke();
           if (e > .56) {
             targetCtx.beginPath(); targetCtx.moveTo(ox * innerX * 1.05, oy * innerY * 1.05);
             targetCtx.lineTo(ox * rx * (spike + .12), oy * ry * (spike + .12));
@@ -1173,7 +1173,7 @@
           for (let j = 0; j < active; j++) {
             const y = -(j + 1) * unit;
             targetCtx.fillStyle = 'hsl(' + hue + ',100%,' + (48 + j / rows * 18) + '%)';
-            targetCtx.shadowColor = targetCtx.fillStyle; targetCtx.shadowBlur = 2;
+            targetCtx.shadowColor = targetCtx.fillStyle; targetCtx.shadowBlur = .7;
             targetCtx.fillRect(x, y + gap * .5, cell - gap, unit - gap);
             targetCtx.globalAlpha = .22;
             targetCtx.fillRect(x, -y + 2, cell - gap, (unit - gap) * .72);
@@ -1207,7 +1207,7 @@
           for (let j = 0; j < active; j++) {
             const y = -(j + 1) * unit;
             targetCtx.fillStyle = 'hsla(' + hue + ',100%,' + (57 + j / rows * 20) + '%,.94)';
-            targetCtx.shadowColor = '#c94cff'; targetCtx.shadowBlur = j > active - 2 ? 3 : 0;
+            targetCtx.shadowColor = '#c94cff'; targetCtx.shadowBlur = j > active - 2 ? 1 : 0;
             targetCtx.fillRect(x, y, Math.max(1, cell * .72), Math.max(1.2, unit * .7));
             targetCtx.globalAlpha = .2;
             targetCtx.fillRect(x, -y + 2, Math.max(1, cell * .72), Math.max(1.2, unit * .55));
