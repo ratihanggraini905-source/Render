@@ -1997,17 +1997,30 @@
         const title = (document.getElementById('renderFileName').value || 'fast-render-studio').replace(/[^a-z0-9_-]/gi, '_');
         await waitForNativeCallback('startNativeRender', width, outHeight, fps, bitrate, audioBitrateKbps, audioGain, duration, state.activeAudioId || '', title, (codecCaps && codecCaps.name) || '');
         const total = Math.ceil(duration * fps);
+        // Audio spectrum does not need a new analyser capture for every encoded frame.
+        // Limit expensive media pause/play + analyser sampling to 15 Hz and reuse the
+        // latest spectrum on the intervening frames. This preserves smooth video FPS.
+        const audioSampleEvery = Math.max(1, Math.ceil(fps / 15));
+        const renderStartedAt = performance.now();
         for (let i = 0; i < total; i++) {
           if (state.renderCancelled) throw new Error('Ekspor dibatalkan.');
           const t = i / fps;
           await seekTimelineVideos(t);
-          await sampleTimelineAudio(t);
+          if (state.viz.enabled && i % audioSampleEvery === 0) await sampleTimelineAudio(t);
+          else if (!state.viz.enabled) audioEngine.offlineFreqData = null;
           state.currentTime = t;
           syncVideoLayers(t, false);
           drawFrame(ctx, width, outHeight, t, true);
           const data = canvas.toDataURL('image/jpeg', 0.92).split(',')[1];
           await waitForNativeCallback('submitNativeFrame', data, Math.round(t * 1000000));
-          if (i % Math.max(1, Math.floor(fps / 2)) === 0 || i === total - 1) { const progress = Math.floor((i + 1) / total * 99); bar.style.width = progress + '%'; pct.textContent = progress + '%'; status.textContent = 'Render native: ' + (i + 1) + ' / ' + total + ' frame'; }
+          if (i % Math.max(1, Math.floor(fps / 2)) === 0 || i === total - 1) {
+            const progress = Math.floor((i + 1) / total * 99);
+            const elapsed = Math.max(0.001, (performance.now() - renderStartedAt) / 1000);
+            const actualFps = ((i + 1) / elapsed).toFixed(1);
+            bar.style.width = progress + '%';
+            pct.textContent = progress + '%';
+            status.textContent = 'Render native: ' + (i + 1) + ' / ' + total + ' frame • ' + actualFps + ' fps';
+          }
         }
         if (state.renderCancelled) throw new Error('Ekspor dibatalkan.');
         status.textContent = 'Menggabungkan audio AAC dan video AVC ke MP4...';
