@@ -1672,8 +1672,8 @@
         state.mediaLibrary.filter(item => item.type === 'video' && item.el).forEach(item => {
           if (Number.isFinite(item.el.duration) && item.el.duration > 0) item.el.currentTime = Math.min(state.currentTime, Math.max(0, item.el.duration - 0.01));
         });
-        document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(state.duration)}`;
-        document.getElementById('timeDisplay').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(state.duration)}`;
+        document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(Math.ceil(state.duration))}`;
+        document.getElementById('timeDisplay').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(Math.ceil(state.duration))}`;
         drawFrame();
       });
 
@@ -1682,7 +1682,7 @@
         if (d !== state.duration) pushHistory();
         state.duration = d;
         document.getElementById('timelineScrubber').max = d;
-        document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(state.duration)}`;
+        document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(Math.ceil(state.duration))}`;
         showToast(`Durasi proyek: ${d} detik`);
       });
 
@@ -1898,8 +1898,8 @@
       }
       const liveAudio = !!(audioEngine.micStream || (state.audioEl && !state.audioEl.paused && !state.audioEl.ended));
       if (state.isPlaying || liveAudio) {
-        document.getElementById('timeDisplay').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(state.duration)}`;
-        document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(state.duration)}`;
+        document.getElementById('timeDisplay').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(Math.ceil(state.duration))}`;
+        document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(Math.ceil(state.duration))}`;
         if (!isTimelineSeeking) document.getElementById('timelineScrubber').value = state.currentTime;
         drawFrame(ctx, canvas.width, canvas.height, state.currentTime, false);
       }
