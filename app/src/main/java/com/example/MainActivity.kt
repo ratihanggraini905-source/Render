@@ -12,6 +12,7 @@ import android.provider.MediaStore
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.PermissionRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -35,6 +36,7 @@ class MainActivity : ComponentActivity() {
 
     private var webViewRef: WebView? = null
     private var pendingPickType: String = "video"
+    private var pendingWebPermissionRequest: PermissionRequest? = null
 
     private val pickMediaLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri?.let { handleSelectedUri(it, pendingPickType) }
@@ -43,7 +45,12 @@ class MainActivity : ComponentActivity() {
     private val requestPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { isGranted: Boolean ->
-        if (!isGranted) {
+        val request = pendingWebPermissionRequest
+        pendingWebPermissionRequest = null
+        if (isGranted) {
+            request?.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+        } else {
+            request?.deny()
             Toast.makeText(this, "Izin mikrofon diperlukan untuk Mic Live Audio", Toast.LENGTH_SHORT).show()
         }
     }
@@ -217,7 +224,24 @@ fun WebViewEditorScreen(
                     cacheMode = WebSettings.LOAD_DEFAULT
                 }
                 webViewClient = WebViewClient()
-                webChromeClient = WebChromeClient()
+                webChromeClient = object : WebChromeClient() {
+                    override fun onPermissionRequest(request: PermissionRequest) {
+                        val wantsAudio = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+                        if (!wantsAudio) {
+                            request.deny()
+                            return
+                        }
+                        runOnUiThread {
+                            if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                            } else {
+                                pendingWebPermissionRequest?.deny()
+                                pendingWebPermissionRequest = request
+                                requestPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        }
+                    }
+                }
                 addJavascriptInterface((ctx as MainActivity).AndroidBridge(ctx), "Android")
                 loadUrl("file:///android_asset/index.html")
                 onWebViewCreated(this)
