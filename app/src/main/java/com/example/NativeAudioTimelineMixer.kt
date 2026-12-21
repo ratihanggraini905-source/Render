@@ -250,6 +250,7 @@ object NativeAudioTimelineMixer {
                         val pcm = ByteBuffer.wrap(sourceBytes).order(ByteOrder.LITTLE_ENDIAN)
                         for (outIndex in firstOut until lastOut) {
                             val projectTimeUs = blockStartUs + outIndex * 1_000_000.0 / OUTPUT_RATE
+                            if (projectTimeUs < clip.startTimeUs || projectTimeUs >= clipEndUs) continue
                             val sourcePosition = (projectTimeUs - clip.startTimeUs) * clip.sampleRate / 1_000_000.0
                             val leftIndex = floor(sourcePosition).toLong()
                             val fraction = (sourcePosition - leftIndex).toFloat()
