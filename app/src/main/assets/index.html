@@ -1423,18 +1423,14 @@
     };
 
     function startWebRender() {
-      let p = 0;
-      document.getElementById('renderStatus').textContent = 'Merender video (H.264 / AAC)...';
-      const interval = setInterval(() => {
-        if (state.renderCancelled) { clearInterval(interval); return; }
-        p += 5;
-        if (p <= 100) {
-          window.updateRenderProgress(p, `Merender proses ${p}%...`);
-        } else {
-          clearInterval(interval);
-          showToast('Render Selesai!');
-        }
-      }, 150);
+      state.isRendering = false;
+      state.renderCancelled = false;
+      document.getElementById('renderBar').style.width = '0%';
+      document.getElementById('renderPctVal').textContent = '0%';
+      document.getElementById('postRenderActions').classList.add('hidden');
+      document.getElementById('renderStatus').textContent =
+        'Ekspor MP4 belum tersedia di mode browser. Tidak ada file yang dibuat. Gunakan versi Android setelah pipeline encoder diaktifkan.';
+      showToast('Ekspor MP4 belum tersedia — tidak membuat file palsu.');
     }
 
     function loop(now) {
