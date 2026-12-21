@@ -414,6 +414,22 @@
               <option value="peaks">Mountain Peaks</option>
               <option value="dotswave">Dots Wave</option>
               <option value="crossburst">Cross Compass</option>
+              <option value="spiral">Spiral Galaxy</option>
+              <option value="orbit">Orbit Rings</option>
+              <option value="oscilloscope">Oscilloscope Trace</option>
+              <option value="petals">Audio Petals</option>
+              <option value="wavefield">Wave Field</option>
+              <option value="circularDots">Orbit Dots</option>
+              <option value="staircase">Stepped Spectrum</option>
+              <option value="comet">Comet Trails</option>
+              <option value="equalizer3d">3D Equalizer</option>
+              <option value="trianglePulse">Triangle Pulse</option>
+              <option value="radialClock">Radial Clock</option>
+              <option value="sunrise">Sunrise Fan</option>
+              <option value="helixOrbit">Helix Orbit</option>
+              <option value="pulseGrid">Pulse Grid</option>
+              <option value="ripple">Concentric Ripple</option>
+              <option value="fan">Spectrum Fan</option>
             </select>
           </div>
           <div>
@@ -1124,8 +1140,44 @@
         for(let i=0;i<count;i++){const x=-width/2+i*step,h=values[i]*ch*.38;targetCtx.beginPath();targetCtx.moveTo(x,0);targetCtx.lineTo(x+step/2,-h);targetCtx.lineTo(x+step,0);if(mode==='geometric'){targetCtx.lineTo(x+step/2,h*.28);targetCtx.closePath();targetCtx.strokeStyle=color(i);targetCtx.lineWidth=2;targetCtx.stroke();}else{targetCtx.closePath();targetCtx.fillStyle=color(i);targetCtx.fill();}}
       }else if(mode==='matrix'||mode==='eqled'){
         const rows=mode==='matrix'?12:9,cellW=width/count,cellH=Math.max(3,ch*.018);for(let i=0;i<count;i++){const active=Math.max(1,Math.round(values[i]*rows));for(let j=0;j<active;j++){targetCtx.fillStyle=color(i+j);targetCtx.globalAlpha=.55+j/rows*.45;targetCtx.fillRect(-width/2+i*cellW,-j*(cellH+3),cellW*.68,cellH);}}targetCtx.globalAlpha=1;
+      }else if(mode==='spiral'){
+        // Continuous audio-reactive spiral with frequency-driven radius.
+        targetCtx.beginPath();
+        for(let i=0;i<count*3;i++){const k=i/(count*3-1),idx=i%count,a=k*Math.PI*6+now*.8,r=radius*(.08+k*.92)+values[idx]*ch*.055,p=point(r,a);if(i===0)targetCtx.moveTo(p.x,p.y);else targetCtx.lineTo(p.x,p.y);}
+        targetCtx.strokeStyle=color(4);targetCtx.lineWidth=Math.max(1.5,barW*.55);targetCtx.stroke();
+      }else if(mode==='orbit'){
+        for(let ring=0;ring<3;ring++){const rr=radius*(.42+ring*.34);targetCtx.beginPath();targetCtx.arc(0,0,rr,0,Math.PI*2);targetCtx.strokeStyle='rgba(150,170,190,.28)';targetCtx.lineWidth=1;targetCtx.stroke();for(let i=0;i<12;i++){const a=i/12*Math.PI*2+now*(ring%2?-.45:.45),p=point(rr+values[(i*3+ring)%count]*ch*.045,a);targetCtx.beginPath();targetCtx.arc(p.x,p.y,2.5+values[(i*3+ring)%count]*5,0,Math.PI*2);targetCtx.fillStyle=color(i*count/12+ring*4);targetCtx.fill();}}
+      }else if(mode==='oscilloscope'){
+        targetCtx.strokeStyle='rgba(120,150,180,.22)';targetCtx.lineWidth=1;for(let g=-2;g<=2;g++){targetCtx.beginPath();targetCtx.moveTo(-width/2,g*ch*.09);targetCtx.lineTo(width/2,g*ch*.09);targetCtx.stroke();}
+        targetCtx.beginPath();for(let i=0;i<count;i++){const x=-width/2+i*step,y=Math.sin(i*.38+now*3)*values[i]*ch*.3+Math.sin(i*.11-now)*ch*.025;if(i===0)targetCtx.moveTo(x,y);else targetCtx.lineTo(x,y);}targetCtx.strokeStyle=color(8);targetCtx.lineWidth=2.5;targetCtx.stroke();
+      }else if(mode==='petals'){
+        for(let i=0;i<Math.min(count,72);i++){const a=i/Math.min(count,72)*Math.PI*2,rr=radius*(.34+values[i%count]*.12);targetCtx.save();targetCtx.rotate(a);targetCtx.beginPath();targetCtx.ellipse(0,-rr,Math.max(3,barW*.72),ch*(.045+values[i%count]*.11),0,0,Math.PI*2);targetCtx.fillStyle=color(i);targetCtx.globalAlpha=.72;targetCtx.fill();targetCtx.restore();}targetCtx.globalAlpha=1;
+      }else if(mode==='wavefield'){
+        for(let row=0;row<5;row++){targetCtx.beginPath();for(let i=0;i<count;i++){const x=-width/2+i*step,y=(row-2)*ch*.075+Math.sin(i*.19+now*2+row*.55)*values[i]*ch*.11;if(i===0)targetCtx.moveTo(x,y);else targetCtx.lineTo(x,y);}targetCtx.strokeStyle=color(row*count/5);targetCtx.globalAlpha=.48+row*.1;targetCtx.lineWidth=1.7;targetCtx.stroke();}targetCtx.globalAlpha=1;
+      }else if(mode==='circularDots'){
+        for(let ring=0;ring<4;ring++){const n=12+ring*8,rr=radius*(.35+ring*.23);for(let i=0;i<n;i++){const a=i/n*Math.PI*2+now*(ring%2?-.18:.18),v=values[(i*count/n|0)%count],p=point(rr+v*ch*.035,a);targetCtx.beginPath();targetCtx.arc(p.x,p.y,1.8+v*3.2,0,Math.PI*2);targetCtx.fillStyle=color(i*count/n+ring*7);targetCtx.fill();}}
+      }else if(mode==='staircase'){
+        targetCtx.beginPath();targetCtx.moveTo(-width/2,0);for(let i=0;i<count;i++){const x=-width/2+i*step,h=values[i]*ch*.36;targetCtx.lineTo(x,-h);targetCtx.lineTo(x+step,-h);}targetCtx.lineTo(width/2,0);targetCtx.strokeStyle=color(12);targetCtx.lineWidth=Math.max(2,barW*.7);targetCtx.lineJoin='bevel';targetCtx.stroke();
+      }else if(mode==='comet'){
+        for(let i=0;i<count;i++){const a=i/count*Math.PI*2+now*.35,r=radius*(.25+values[i]*.75),p=point(r,a),tail=point(r*.78,a-.18);targetCtx.beginPath();targetCtx.moveTo(tail.x,tail.y);targetCtx.lineTo(p.x,p.y);targetCtx.strokeStyle=color(i);targetCtx.lineWidth=1.5+values[i]*4;targetCtx.stroke();targetCtx.beginPath();targetCtx.arc(p.x,p.y,1.5+values[i]*3,0,Math.PI*2);targetCtx.fillStyle=color(i);targetCtx.fill();}
+      }else if(mode==='equalizer3d'){
+        for(let i=0;i<count;i++){const x=-width/2+i*step,h=values[i]*ch*.34,depth=Math.max(2,barW*.28);targetCtx.fillStyle=color(i);targetCtx.beginPath();targetCtx.moveTo(x,-h);targetCtx.lineTo(x+depth,-h-depth);targetCtx.lineTo(x+barW+depth,-h-depth);targetCtx.lineTo(x+barW,-h);targetCtx.closePath();targetCtx.fill();targetCtx.fillRect(x, -h, barW, h);targetCtx.globalAlpha=.55;targetCtx.beginPath();targetCtx.moveTo(x+barW,-h);targetCtx.lineTo(x+barW+depth,-h-depth);targetCtx.lineTo(x+barW+depth,0);targetCtx.lineTo(x+barW,0);targetCtx.closePath();targetCtx.fill();targetCtx.globalAlpha=1;}
+      }else if(mode==='trianglePulse'){
+        for(let i=0;i<count;i++){const x=-width/2+i*step,h=values[i]*ch*.34;targetCtx.beginPath();targetCtx.moveTo(x+barW/2,-h);targetCtx.lineTo(x+barW,0);targetCtx.lineTo(x,-0);targetCtx.closePath();targetCtx.fillStyle=color(i);targetCtx.fill();targetCtx.beginPath();targetCtx.moveTo(x+barW/2,h*.22);targetCtx.lineTo(x+barW,0);targetCtx.lineTo(x,h*.0);targetCtx.strokeStyle=color(i);targetCtx.lineWidth=1;targetCtx.stroke();}
+      }else if(mode==='radialClock'){
+        for(let i=0;i<count;i++){const a=i/count*Math.PI*2-Math.PI/2,inner=radius*.82,outer=inner+values[i]*ch*.22,p1=point(inner,a),p2=point(outer,a);targetCtx.beginPath();targetCtx.moveTo(p1.x,p1.y);targetCtx.lineTo(p2.x,p2.y);targetCtx.strokeStyle=color(i);targetCtx.lineWidth=i%4===0?3:1.5;targetCtx.stroke();}targetCtx.beginPath();targetCtx.arc(0,0,radius*.78,0,Math.PI*2);targetCtx.strokeStyle='rgba(190,200,210,.35)';targetCtx.lineWidth=1;targetCtx.stroke();
+      }else if(mode==='sunrise'){
+        for(let i=0;i<count;i++){const a=Math.PI+i/count*Math.PI,rr=radius*.18,outer=rr+values[i]*ch*.42,p1=point(rr,a),p2=point(outer,a);targetCtx.beginPath();targetCtx.moveTo(p1.x,p1.y);targetCtx.lineTo(p2.x,p2.y);targetCtx.strokeStyle=color(i);targetCtx.lineWidth=Math.max(2,barW*.65);targetCtx.stroke();}targetCtx.beginPath();targetCtx.arc(0,0,radius*.18,Math.PI,Math.PI*2);targetCtx.strokeStyle=color(2);targetCtx.lineWidth=3;targetCtx.stroke();
+      }else if(mode==='helixOrbit'){
+        for(let i=0;i<count*2;i++){const k=i/(count*2),a=k*Math.PI*4+now,rr=radius*(.25+k*.7),v=values[i%count],p=point(rr,a),q=point(rr,a+Math.PI);targetCtx.beginPath();targetCtx.arc(p.x,p.y,1.5+v*3,0,Math.PI*2);targetCtx.fillStyle=color(i);targetCtx.fill();targetCtx.beginPath();targetCtx.arc(q.x,q.y,1.5+v*3,0,Math.PI*2);targetCtx.fillStyle=color(i+count/2);targetCtx.fill();}
+      }else if(mode==='pulseGrid'){
+        const cols=Math.max(8,Math.min(16,Math.round(Math.sqrt(count)))),rows=Math.ceil(count/cols),cellW=width/cols,cellH=ch*.42/rows;for(let i=0;i<count;i++){const col=i%cols,row=Math.floor(i/cols),v=values[i],size=Math.max(2,Math.min(cellW*.8,cellH*1.5)*(0.35+v));targetCtx.save();targetCtx.translate(-width/2+col*cellW+cellW/2,-ch*.22+row*cellH+cellH/2);targetCtx.rotate((col-row)*.18+now*.15);targetCtx.fillStyle=color(i);targetCtx.globalAlpha=.45+v*.55;targetCtx.fillRect(-size/2,-size/2,size,size);targetCtx.restore();}targetCtx.globalAlpha=1;
+      }else if(mode==='ripple'){
+        for(let i=0;i<6;i++){const rr=radius*(.18+i*.16)+Math.sin(now*2-i*.55)*values[(i*7)%count]*ch*.025;targetCtx.beginPath();targetCtx.arc(0,0,rr,0,Math.PI*2);targetCtx.strokeStyle=color(i*count/6);targetCtx.globalAlpha=.3+values[(i*7)%count]*.7;targetCtx.lineWidth=1.5+values[(i*7)%count]*2.5;targetCtx.stroke();}targetCtx.globalAlpha=1;
+      }else if(mode==='fan'){
+        for(let i=0;i<count;i++){const a=Math.PI+i/count*Math.PI,inner=radius*.12,outer=inner+values[i]*ch*.48,p1=point(inner,a),p2=point(outer,a);targetCtx.beginPath();targetCtx.moveTo(p1.x,p1.y);targetCtx.lineTo(p2.x,p2.y);targetCtx.strokeStyle=color(i);targetCtx.lineWidth=Math.max(1.5,barW*.5);targetCtx.stroke();}
       }else{
-        for(let i=0;i<count;i++){const h=Math.max(3,values[i]*ch*.42),x=-width/2+i*step;targetCtx.fillStyle=color(i);if(mode==='mirror'){targetCtx.fillRect(x,-h/2,barW,h);targetCtx.globalAlpha=.35;targetCtx.fillRect(x,h/2,barW,h*.65);targetCtx.globalAlpha=1;}else if(mode==='bottom'){targetCtx.fillRect(x,0,barW,h);}else{targetCtx.fillRect(x,-h,barW,h);}}
+        for(let i=0;i<count;i++){const h=Math.max(3,values[i]*ch*.42),x=-width/2+i*step;targetCtx.fillStyle=color(i);if(mode==='mirror'){targetCtx.fillRect(x,-h/2,barW,h);targetCtx.globalAlpha=.35;targetCtx.fillRect(x,h/2,barW,h*.65);targetCtx.globalAlpha=1;}else if(mode==='bottom'){targetCtx.fillRect(x,0,barW,h);}else{targetCtx.fillRect(x,-h,barW,h);}}targetCtx.fillStyle=color(i);if(mode==='mirror'){targetCtx.fillRect(x,-h/2,barW,h);targetCtx.globalAlpha=.35;targetCtx.fillRect(x,h/2,barW,h*.65);targetCtx.globalAlpha=1;}else if(mode==='bottom'){targetCtx.fillRect(x,0,barW,h);}else{targetCtx.fillRect(x,-h,barW,h);}}
       }
       targetCtx.restore();
     }
@@ -1373,9 +1425,12 @@
         html += `<button onclick="applyPreset(${i})" class="${active ? 'gold-btn' : 'dark-btn'} py-1.5 rounded-lg text-[10px] font-mono">P${i + 1}</button>`;
       }
       grid.innerHTML = html;
+      const presetModes = ['bars','mirror','line','dualwave','bottom','circle','circlewave','radial','eqled','particles','ring','geometric','starburst','matrix','helix','tunnel','diamond','arc','ribbon','radar','hourglass','peaks','dotswave','crossburst','spiral','orbit','oscilloscope','petals','wavefield','circularDots','staircase','comet','equalizer3d','trianglePulse','radialClock','sunrise','helixOrbit','pulseGrid','ripple','fan'];
       window.applyPreset = (i) => {
         pushHistory();
         state.viz.enabled = true;
+        state.viz.mode = presetModes[Math.max(0, Math.min(39, Number(i) || 0))];
+        document.getElementById('vizMode').value = state.viz.mode;
         state.viz.preset = i;
         updateVizButton();
         renderPresetGrid();
