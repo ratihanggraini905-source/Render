@@ -23,6 +23,9 @@ const required = [
   'renderResolution', 'renderFps', 'renderAspect', 'renderVideoQuality',
   'renderAudioQuality', 'renderBitrateSlider', 'restoreCanvasSize',
   'function syncVideoLayers(', 'syncVideoLayers(state.currentTime, state.isPlaying)',
+  'function waitForRenderMediaReady(', 'function captureRenderFrame(',
+  'canvas.captureStream(0)', 'candidateTrack.requestFrame',
+  'captureRenderFrame(now)', 'projectTime = state.currentTime',
   'item.duration = v.duration',
   'btnImportVideo', 'btnImportImage', 'btnImportAudio', 'btnToggleMic',
   'btnAddText', 'btnUndo', 'btnRedo', 'btnStartRender', 'btnCancelRender'
