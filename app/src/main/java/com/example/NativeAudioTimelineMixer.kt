@@ -61,9 +61,14 @@ object NativeAudioTimelineMixer {
         val decoded = mutableListOf<PcmClip>()
         val wav = File(workDir, "timeline-mix.wav")
         try {
+            var totalDecodedBytes = 0L
             clips.forEachIndexed { index, clip ->
                 val pcmFile = File(workDir, "clip-$index.pcm")
                 val pcm = decodeClip(context, clip, pcmFile)
+                totalDecodedBytes += pcm.file.length()
+                require(totalDecodedBytes <= 512L * 1024L * 1024L) {
+                    "Audio timeline sementara melebihi batas aman 512 MB. Pendekkan klip audio."
+                }
                 val sourceDurationUs = pcm.file.length() * 1_000_000L /
                     (pcm.sampleRate.toLong() * pcm.channels.toLong() * 2L)
                 val requestedDurationUs = clip.trimEndUs - clip.trimStartUs
