@@ -923,9 +923,9 @@
         mediaRegistry.set(item.id, item);
         v.onloadedmetadata = () => {
           if (Number.isFinite(v.duration) && v.duration > 0) {
-            item.duration = Math.ceil(v.duration);
+            item.duration = v.duration;
             const layer = state.layers.find(x => x.mediaId === item.id);
-            if (layer) { layer.duration = item.duration; renderLayerList(); }
+            if (layer) { layer.duration = v.duration; renderLayerList(); }
           }
         };
         v.onloadeddata = () => { try { if (v.currentTime === 0) v.currentTime = 0.01; } catch (e) {} drawFrame(); showToast('Video berhasil dimuat ke editor.'); };
@@ -1280,6 +1280,34 @@
       }
       targetCtx.restore();
     }
+    // Audio playback time is the master clock for all video layers.
+    function syncVideoLayers(projectTime, shouldPlay) {
+      for (const layer of state.layers) {
+        if (layer.type !== 'video') continue;
+        const item = state.mediaLibrary.find(m => m.id === layer.mediaId);
+        const video = item && item.el;
+        if (!video) continue;
+        const start = Number(layer.startTime) || 0;
+        const end = start + Math.max(0, Number(layer.duration) || 0);
+        const active = !!layer.visible && projectTime >= start && projectTime < end;
+        if (!shouldPlay || !active) {
+          if (!video.paused) video.pause();
+          continue;
+        }
+        if (video.readyState >= HTMLMediaElement.HAVE_METADATA) {
+          const maxTime = Number.isFinite(video.duration) ? video.duration : Math.max(0, Number(layer.duration) || 0);
+          const targetTime = Math.max(0, Math.min(maxTime, projectTime - start));
+          if (Math.abs(video.currentTime - targetTime) > 0.28) {
+            try { video.currentTime = targetTime; } catch (e) {}
+          }
+        }
+        if (video.paused) {
+          const playResult = video.play();
+          if (playResult && typeof playResult.catch === 'function') playResult.catch(() => {});
+        }
+      }
+    }
+
     function drawFrame(targetCtx = ctx, cw = canvas.width, ch = canvas.height, t = state.currentTime, fastMode = false) {
       targetCtx.fillStyle = '#000000';
       targetCtx.fillRect(0, 0, cw, ch);
@@ -1511,12 +1539,14 @@
           state.currentTime = 0;
           playIcon.className = 'fa-solid fa-play text-xs';
           if (state.audioEl) { state.audioEl.pause(); state.audioEl.currentTime = 0; }
+          syncVideoLayers(0, false);
           return;
         }
         audioEngine.ensure();
         if (state.audioEl) {
           try { await state.audioEl.play(); state.isPlaying = true; playIcon.className = 'fa-solid fa-stop text-xs'; }
           catch (e) { state.isPlaying = true; playIcon.className = 'fa-solid fa-stop text-xs'; }
+          syncVideoLayers(state.audioEl.currentTime || state.currentTime, true);
         } else {
           state.isPlaying = true;
           playIcon.className = 'fa-solid fa-stop text-xs';
@@ -1527,6 +1557,7 @@
         state.isPlaying = false;
         playIcon.className = 'fa-solid fa-play text-xs';
         if (state.audioEl) state.audioEl.pause();
+        syncVideoLayers(state.currentTime, false);
       });
 
       document.getElementById('btnUndo').addEventListener('click', undoEditor);
@@ -1810,6 +1841,7 @@
         try { state.audioEl.pause(); state.audioEl.currentTime = 0; await state.audioEl.play(); audioStarted = true; }
         catch (err) { state.isPlaying = false; state.isRendering = false; canvasStream.getTracks().forEach(track => track.stop()); status.textContent = 'Audio gagal dimulai: ' + (err.message || err); return; }
       }
+      syncVideoLayers(0, true);
       bar.style.width = '0%'; pct.textContent = '0%';
       status.textContent = 'Merekam frame Canvas dan audio ke MP4...';
       const startedAt = performance.now();
@@ -1819,6 +1851,7 @@
         state.isPlaying = false;
         state.isRendering = false;
         if (state.audioEl && audioStarted) state.audioEl.pause();
+        syncVideoLayers(state.currentTime, false);
         canvasStream.getTracks().forEach(track => track.stop());
         // Restore the editor preview dimensions after export, including cancellation.
         restoreCanvasSize();
@@ -1882,6 +1915,7 @@
         state.isRendering = false;
         state.isPlaying = false;
         if (state.audioEl && audioStarted) state.audioEl.pause();
+        syncVideoLayers(state.currentTime, false);
         canvasStream.getTracks().forEach(track => track.stop());
         restoreCanvasSize();
         status.textContent = 'Gagal memulai perekaman: ' + (err.message || err);
@@ -1914,6 +1948,7 @@
           }
         }
       }
+      syncVideoLayers(state.currentTime, state.isPlaying);
       const liveAudio = !!(audioEngine.micStream || (state.audioEl && !state.audioEl.paused && !state.audioEl.ended));
       if (state.isPlaying || liveAudio) {
         document.getElementById('timeDisplay').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(Math.ceil(state.duration))}`;
