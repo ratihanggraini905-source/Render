@@ -1954,7 +1954,9 @@
       const fps = Math.max(1, Math.min(maxCodecFps, parseInt(document.getElementById('renderFps').value, 10) || 30));
       const quality = document.getElementById('renderVideoQuality').value;
       const qualityBitrate = ({low:3,medium:5,high:8,ultra:16})[quality] || 8;
-      const bitrate = Math.max(1, Math.min(20, parseFloat(document.getElementById('renderBitrateSlider').value) || qualityBitrate));
+      const requestedBitrate = Math.max(1, Math.min(20, parseFloat(document.getElementById('renderBitrateSlider').value) || qualityBitrate));
+      const maxCodecBitrate = Number(codecCaps && codecCaps.maxBitrate) > 0 ? Number(codecCaps.maxBitrate) / 1000000 : 20;
+      const bitrate = Math.max(1, Math.min(requestedBitrate, maxCodecBitrate));
       const audioBitrateKbps = Math.max(64, Math.min(320, parseInt(document.getElementById('renderAudioQuality').value, 10) || 192));
       const audioGain = Math.max(0, Math.min(1, parseFloat(document.getElementById('audioVolume').value) || 0));
       const oldSize = { width: canvas.width, height: canvas.height };
