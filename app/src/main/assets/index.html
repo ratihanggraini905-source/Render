@@ -942,18 +942,19 @@
         mediaRegistry.set(item.id, item);
         a.onloadedmetadata = () => {
           if (isFinite(a.duration) && a.duration > 0) {
-            item.duration = Math.ceil(a.duration);
+            item.duration = a.duration;
             if (state.activeAudioId === item.id) {
-              state.duration = item.duration;
+              // The active audio file is the single source of truth for project duration.
+              state.duration = a.duration;
               state.currentTime = 0;
               const scrubber = document.getElementById('timelineScrubber');
-              scrubber.min = 0;
-              scrubber.max = String(item.el.duration);
+              scrubber.min = '0';
+              scrubber.max = String(a.duration);
               scrubber.step = '0.01';
               scrubber.value = '0';
-              document.getElementById('durationInput').value = state.duration;
-              document.getElementById('timelinePosText').textContent = `00:00 / ${fmtTime(state.duration)}`;
-              document.getElementById('timeDisplay').textContent = `00:00 / ${fmtTime(state.duration)}`;
+              document.getElementById('durationInput').value = Math.ceil(a.duration);
+              document.getElementById('timelinePosText').textContent = `00:00 / ${fmtTime(Math.ceil(state.duration))}`;
+              document.getElementById('timeDisplay').textContent = `00:00 / ${fmtTime(Math.ceil(state.duration))}`;
             }
           }
         };
@@ -1371,17 +1372,17 @@
         state.viz.enabled = true;
         updateVizButton();
         document.getElementById('activeAudioInfo').textContent = `Audio aktif: ${item.name}`;
-        if (isFinite(item.duration) && item.duration > 0) {
-          state.duration = Math.ceil(item.duration);
+        if (Number.isFinite(state.audioEl.duration) && state.audioEl.duration > 0) {
+          state.duration = state.audioEl.duration;
           state.currentTime = 0;
           const scrubber = document.getElementById('timelineScrubber');
-          scrubber.min = 0;
-          scrubber.max = String(Number.isFinite(state.audioEl.duration) && state.audioEl.duration > 0 ? state.audioEl.duration : state.duration);
+          scrubber.min = '0';
+          scrubber.max = String(state.audioEl.duration);
           scrubber.step = '0.01';
           scrubber.value = '0';
-          document.getElementById('durationInput').value = state.duration;
-          document.getElementById('timelinePosText').textContent = `00:00 / ${fmtTime(state.duration)}`;
-          document.getElementById('timeDisplay').textContent = `00:00 / ${fmtTime(state.duration)}`;
+          document.getElementById('durationInput').value = Math.ceil(state.duration);
+          document.getElementById('timelinePosText').textContent = `00:00 / ${fmtTime(Math.ceil(state.duration))}`;
+          document.getElementById('timeDisplay').textContent = `00:00 / ${fmtTime(Math.ceil(state.duration))}`;
         }
         showToast(`Audio aktif: ${item.name}`);
         return;
