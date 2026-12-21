@@ -65,15 +65,37 @@ class NativeRenderPipelineInstrumentedTest {
                 assertTrue("MP4 must contain an AAC audio track: $mimeTypes", mimeTypes.any { it == MediaFormat.MIMETYPE_AUDIO_AAC })
                 var videoSamples = 0
                 var audioSamples = 0
+                var videoFirstPtsUs = -1L
+                var videoLastPtsUs = -1L
+                var audioFirstPtsUs = -1L
+                var audioLastPtsUs = -1L
+                var videoDurationUs = -1L
+                var audioDurationUs = -1L
                 for (track in 0 until extractor.trackCount) {
+                    val mime = mimeTypes[track]
+                    val format = extractor.getTrackFormat(track)
+                    val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                        format.getLong(MediaFormat.KEY_DURATION)
+                    } else -1L
+                    if (mime == MediaFormat.MIMETYPE_VIDEO_AVC) videoDurationUs = durationUs
+                    if (mime == MediaFormat.MIMETYPE_AUDIO_AAC) audioDurationUs = durationUs
                     extractor.selectTrack(track)
                     val buffer = ByteBuffer.allocate(256 * 1024)
                     while (true) {
                         buffer.clear()
                         val size = extractor.readSampleData(buffer, 0)
                         if (size < 0) break
-                        if (mimeTypes[track] == MediaFormat.MIMETYPE_VIDEO_AVC) videoSamples++
-                        if (mimeTypes[track] == MediaFormat.MIMETYPE_AUDIO_AAC) audioSamples++
+                        val ptsUs = extractor.sampleTime
+                        if (mime == MediaFormat.MIMETYPE_VIDEO_AVC) {
+                            if (videoFirstPtsUs < 0L) videoFirstPtsUs = ptsUs
+                            videoLastPtsUs = ptsUs
+                            videoSamples++
+                        }
+                        if (mime == MediaFormat.MIMETYPE_AUDIO_AAC) {
+                            if (audioFirstPtsUs < 0L) audioFirstPtsUs = ptsUs
+                            audioLastPtsUs = ptsUs
+                            audioSamples++
+                        }
                         extractor.advance()
                     }
                     extractor.unselectTrack(track)
@@ -81,6 +103,18 @@ class NativeRenderPipelineInstrumentedTest {
                 }
                 assertTrue("MP4 video track contains no samples", videoSamples > 0)
                 assertTrue("MP4 audio track contains no samples", audioSamples > 0)
+                assertTrue("Video duration metadata missing or too short: $videoDurationUs", videoDurationUs >= 900_000L)
+                assertTrue("Audio duration metadata missing or too short: $audioDurationUs", audioDurationUs >= 900_000L)
+                assertTrue("Video duration differs from the 1-second project: $videoDurationUs", kotlin.math.abs(videoDurationUs - 1_000_000L) <= 250_000L)
+                assertTrue("Audio duration differs from the 1-second project: $audioDurationUs", kotlin.math.abs(audioDurationUs - 1_000_000L) <= 250_000L)
+                assertTrue("Video must begin at project time zero: $videoFirstPtsUs", videoFirstPtsUs in 0L..100_000L)
+                assertTrue("Audio must begin in sync with video: $audioFirstPtsUs", audioFirstPtsUs in 0L..100_000L)
+                assertTrue("Video sample timestamps are not increasing", videoLastPtsUs > videoFirstPtsUs)
+                assertTrue("Audio sample timestamps are not increasing", audioLastPtsUs > audioFirstPtsUs)
+                assertTrue(
+                    "Audio/video end timestamps drift by more than 250 ms: video=$videoLastPtsUs audio=$audioLastPtsUs",
+                    kotlin.math.abs(videoLastPtsUs - audioLastPtsUs) <= 250_000L
+                )
             } finally {
                 extractor.release()
             }
