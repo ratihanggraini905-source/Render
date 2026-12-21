@@ -88,6 +88,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    fun handleWebPermissionRequest(request: PermissionRequest) {
+        val wantsAudio = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+        if (!wantsAudio) {
+            request.deny()
+            return
+        }
+        runOnUiThread {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+            } else {
+                pendingWebPermissionRequest?.deny()
+                pendingWebPermissionRequest = request
+                requestPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    }
+
     private fun handleSelectedUri(uri: Uri, type: String) {
         try {
             contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -252,20 +269,8 @@ fun WebViewEditorScreen(
                 }
                 webChromeClient = object : WebChromeClient() {
                     override fun onPermissionRequest(request: PermissionRequest) {
-                        val wantsAudio = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
-                        if (!wantsAudio) {
-                            request.deny()
-                            return
-                        }
-                        runOnUiThread {
-                            if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                                request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
-                            } else {
-                                pendingWebPermissionRequest?.deny()
-                                pendingWebPermissionRequest = request
-                                requestPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            }
-                        }
+                        (ctx as? MainActivity)?.handleWebPermissionRequest(request)
+                            ?: request.deny()
                     }
                 }
                 addJavascriptInterface((ctx as MainActivity).AndroidBridge(ctx), "Android")
