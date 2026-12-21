@@ -77,7 +77,7 @@ class NativeVideoEncoder(
                 setInteger(MediaFormat.KEY_FRAME_RATE, fps)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
             }
-            val selectedEncoder = codecName?.takeIf { it.isNotBlank() }?.let(MediaCodec::createByCodecName)
+            val selectedEncoder = codecName?.takeIf { it.isNotBlank() }?.let { name -> MediaCodec.createByCodecName(name) }
                 ?: MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
             codec = selectedEncoder.also {
                 it.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
