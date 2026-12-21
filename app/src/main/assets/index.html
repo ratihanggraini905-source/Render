@@ -1367,7 +1367,7 @@
     }
 
 
-    function drawFrame(targetCtx = ctx, cw = canvas.width, ch = canvas.height, t = state.currentTime, fastMode = false) {
+    function drawFrame(targetCtx = ctx, cw = canvas.width, ch = canvas.height, t = state.currentTime, fastMode = false, strictMedia = false) {
       targetCtx.fillStyle = '#000000';
       targetCtx.fillRect(0, 0, cw, ch);
 
@@ -1377,8 +1377,17 @@
         if (t < layer.startTime || t >= layer.startTime + layer.duration) continue;
         if (layer.type === 'image' || layer.type === 'video') {
           const item = state.mediaLibrary.find(m => m.id === layer.mediaId);
-          if (item && item.el) {
-            try { drawCover(targetCtx, item.el, cw, ch); } catch (e) {}
+          if (!item || !item.el) {
+            if (strictMedia) throw new Error('Media timeline tidak ditemukan: ' + (layer.name || layer.mediaId || layer.id));
+            continue;
+          }
+          try {
+            drawCover(targetCtx, item.el, cw, ch);
+          } catch (error) {
+            if (strictMedia) {
+              const mediaName = item.name || layer.name || layer.mediaId || layer.id;
+              throw new Error('Gagal menggambar media "' + mediaName + '" pada ' + Number(t).toFixed(2) + ' detik: ' + (error && error.message ? error.message : error));
+            }
           }
         }
       }
@@ -2015,7 +2024,7 @@
           else if (!state.viz.enabled) audioEngine.offlineFreqData = null;
           state.currentTime = t;
           syncVideoLayers(t, false);
-          drawFrame(ctx, width, outHeight, t, true);
+          drawFrame(ctx, width, outHeight, t, true, true);
           const data = canvas.toDataURL('image/jpeg', 0.92).split(',')[1];
           await waitForNativeCallback('submitNativeFrame', data, Math.round(t * 1000000));
           if (i % Math.max(1, Math.floor(fps / 2)) === 0 || i === total - 1) {
