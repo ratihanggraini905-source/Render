@@ -28,7 +28,9 @@ const required = [
   'captureRenderFrame(now)', 'projectTime = state.currentTime',
   'item.duration = v.duration',
   'btnImportVideo', 'btnImportImage', 'btnImportAudio', 'btnToggleMic',
-  'btnAddText', 'btnUndo', 'btnRedo', 'btnStartRender', 'btnCancelRender'
+  'btnAddText', 'btnUndo', 'btnRedo', 'btnStartRender', 'btnCancelRender',
+  'function probeNativeEncoder(', 'window.onNativeEncoderCapabilities', 'nativeEncoderStatus',
+  'getNativeEncoderCapabilities', 'NativeEncoderCapabilities.inspect()'
 ];
 for (const token of required) assert.ok(html.includes(token), `Missing feature contract: ${token}`);
 assert.ok(!html.includes('<option value="h265">'), 'Unsupported H.265 option must not be offered');
