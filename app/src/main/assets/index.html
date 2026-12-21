@@ -567,7 +567,7 @@
             </div>
             <div>
               <label class="text-muted-gold font-semibold block mb-0.5">Encoder</label>
-              <select id="renderVideoEncoder" class="w-full rounded px-1.5 py-1 text-[10px]"><option value="h264" selected>H.264</option><option value="h265">H.265</option></select>
+              <select id="renderVideoEncoder" class="w-full rounded px-1.5 py-1 text-[10px]"><option value="h264" selected>H.264 (didukung bila tersedia)</option></select>
             </div>
           </div>
           <div>
@@ -619,7 +619,7 @@
             </div>
             <div>
               <label class="text-muted-gold font-semibold block mb-0.5">Hardware Accel</label>
-              <select id="renderHwAccel" class="w-full rounded px-1.5 py-1 text-[10px]"><option value="auto" selected>Auto (GPU)</option><option value="off">Software</option></select>
+              <select id="renderHwAccel" class="w-full rounded px-1.5 py-1 text-[10px]"><option value="auto" selected>Otomatis oleh WebView</option></select>
             </div>
           </div>
           <div>
@@ -1047,59 +1047,62 @@
     function drawVisualizer(targetCtx, cw, ch, fastMode = false) {
       if (!state.viz.enabled) return;
       const data = audioEngine.getFreq();
-      const count = state.viz.bars;
-      const barAreaW = cw * 0.90 * state.viz.scale;
-      const startX = -barAreaW / 2;
+      const count = Math.max(8, Math.min(192, Number(state.viz.bars) || 48));
+      const mode = state.viz.mode || 'bars';
       const centerX = cw * ((state.viz.x ?? 50) / 100);
       const centerY = ch * ((state.viz.y ?? 55) / 100);
-      const step = barAreaW / count;
-      const bw = Math.max(2.0, Math.min(step * 0.90, step * Math.min(0.95, state.viz.thick * 1.4)));
-      const rad = ((state.viz.rotation || 0) * Math.PI) / 180;
-
-      if (!Array.isArray(state.viz.barValues) || state.viz.barValues.length !== count) {
-        state.viz.barValues = new Array(count).fill(0.15);
-      }
-
+      const areaW = cw * 0.90 * (state.viz.scale || 1);
+      const step = areaW / count;
       const len = data ? data.length : 0;
-      targetCtx.save();
-      targetCtx.translate(centerX, centerY);
-      targetCtx.rotate(rad);
-
       const sens = (state.viz.sens || 1.5) * 1.8;
-      const glowVal = state.viz.glow || 15;
-
-      for (let i = 0; i < count; i++) {
-        // Map frequency bins: bass heavy in center/left, treble on right, or symmetric
-        const binIndex = Math.floor((i / count) * (len * 0.7));
-        const raw = data && len > 0 ? (data[binIndex] || 0) / 255 : (0.2 + Math.sin(Date.now() * 0.006 + i * 0.35) * 0.18);
-        
-        // Enhance bass & beat punch
-        const bassBoost = i < count * 0.25 ? 1.35 : 1.0;
-        const targetVal = Math.min(1.0, raw * sens * bassBoost);
-
-        let current = state.viz.barValues[i] || 0.15;
-        if (targetVal > current) {
-          current += (targetVal - current) * 0.75; // super fast attack on beat
+      const glow = Number(state.viz.glow) || 0;
+      if (!Array.isArray(state.viz.barValues) || state.viz.barValues.length !== count) state.viz.barValues = new Array(count).fill(0.15);
+      const values = Array.from({length:count}, (_,i) => {
+        const bin = Math.floor(i / count * Math.max(1,len * 0.7));
+        const raw = data && len ? (data[bin] || 0) / 255 : 0.2 + Math.sin(Date.now()*0.006+i*0.35)*0.18;
+        const target = Math.max(0.03, Math.min(1, raw * sens * (i < count*0.25 ? 1.35 : 1)));
+        const old = state.viz.barValues[i] || 0.15;
+        const smooth = Number(state.viz.smooth ?? 0.78);
+        state.viz.barValues[i] = old + (target-old) * Math.max(0.08, 1-smooth);
+        return state.viz.barValues[i];
+      });
+      const color = i => state.viz.colorMode === 'gold' ? '#d4af37' : state.viz.colorMode === 'custom' ? state.viz.customColor : `hsl(${(i/count*320+Date.now()*0.025)%360},100%,58%)`;
+      targetCtx.save(); targetCtx.translate(centerX,centerY); targetCtx.rotate((state.viz.rotation||0)*Math.PI/180);
+      targetCtx.shadowBlur = glow;
+      const bw = Math.max(2,step*0.82);
+      for (let i=0;i<count;i++) {
+        const v=values[i], h=Math.max(4,v*ch*0.43), x=-areaW/2+i*step;
+        targetCtx.fillStyle=color(i); targetCtx.strokeStyle=color(i); targetCtx.shadowColor=color(i);
+        if (mode==='line' || mode==='dualwave' || mode==='circlewave' || mode==='ribbon' || mode==='radar') {
+          const radius = mode==='circlewave' ? Math.min(cw,ch)*0.20 : areaW/2;
+          const angle = (i/(count-1))*Math.PI*2;
+          const yy = mode==='circlewave' ? Math.sin(angle)*(radius+v*ch*0.12) : (mode==='dualwave' ? Math.sin(i/count*Math.PI*4)*v*ch*0.35 : (0.5-v)*ch*0.65);
+          const xx = mode==='circlewave' ? Math.cos(angle)*(radius+v*ch*0.12) : x+step/2;
+          if(i===0) targetCtx.beginPath();
+          targetCtx.lineTo(xx,yy);
+          if(i===count-1){targetCtx.lineWidth=mode==='ribbon'?5:2.5;targetCtx.stroke();}
+        } else if (mode==='circle' || mode==='ring' || mode==='radial' || mode==='starburst' || mode==='crossburst' || mode==='diamond') {
+          const angle=i/count*Math.PI*2, r=Math.min(cw,ch)*0.16;
+          const inner=mode==='diamond'?r*0.6:r, outer=inner+v*ch*0.23;
+          targetCtx.lineWidth=Math.max(2,bw*0.55); targetCtx.beginPath();
+          targetCtx.moveTo(Math.cos(angle)*inner,Math.sin(angle)*inner);
+          targetCtx.lineTo(Math.cos(angle)*outer,Math.sin(angle)*outer); targetCtx.stroke();
+          if(mode==='circle'||mode==='ring') {targetCtx.beginPath();targetCtx.arc(0,0,r+v*ch*0.12,0,Math.PI*2);targetCtx.globalAlpha=0.12;targetCtx.stroke();targetCtx.globalAlpha=1;}
+        } else if (mode==='particles' || mode==='dotswave' || mode==='radar' || mode==='arc') {
+          const yy = mode==='arc' ? -Math.sin(i/count*Math.PI)*h : Math.sin(i*0.45+Date.now()*0.002)*h;
+          targetCtx.beginPath();targetCtx.arc(x+step/2,yy,Math.max(2,v*7),0,Math.PI*2);targetCtx.fill();
         } else {
-          current += (targetVal - current) * 0.28; // fast decay
+          let barH=h, y=-h;
+          if(mode==='bottom') y=0;
+          if(mode==='mirror') {y=-h/2;barH=h;}
+          if(mode==='eqled' || mode==='matrix') {const cells=Math.max(1,Math.ceil(v*10));barH= Math.max(2,Math.min(7,ch*0.018));for(let j=0;j<cells;j++)targetCtx.fillRect(x, (mode==='bottom'?1:-1)*(j*(barH+2)),bw,barH);continue;}
+          if(mode==='helix') {y=Math.sin(i*0.45)*ch*0.12-h/2;}
+          if(mode==='tunnel') {targetCtx.save();targetCtx.rotate(i/count*Math.PI*2);targetCtx.strokeRect(-h/2,-h/2,h,h);targetCtx.restore();continue;}
+          if(mode==='hourglass') {targetCtx.save();targetCtx.rotate(i/count*Math.PI*2);targetCtx.fillRect(-bw/2,-h/2,bw,h);targetCtx.restore();continue;}
+          if(mode==='peaks' || mode==='geometric') {targetCtx.beginPath();targetCtx.moveTo(x,0);targetCtx.lineTo(x+bw/2,-h);targetCtx.lineTo(x+bw,0);targetCtx.closePath();targetCtx.fill();continue;}
+          targetCtx.fillRect(x,y,bw,barH);
+          if(mode==='mirror') targetCtx.fillRect(x,0,bw,h/2);
         }
-        state.viz.barValues[i] = current;
-
-        const h = Math.max(5, current * ch * 0.48 * state.viz.scale);
-        const x = startX + i * step;
-        const hue = (((i / count) * 320 + (Date.now() * 0.025)) % 360);
-
-        targetCtx.shadowBlur = glowVal;
-        targetCtx.shadowColor = state.viz.colorMode === 'gold' ? '#d4af37' : state.viz.colorMode === 'custom' ? state.viz.customColor : `hsl(${hue}, 100%, 60%)`;
-        
-        targetCtx.fillStyle = state.viz.colorMode === 'gold' ? '#d4af37' : state.viz.colorMode === 'custom' ? state.viz.customColor : `hsl(${hue}, 100%, 55%)`;
-        
-        // Draw main bar
-        targetCtx.fillRect(x, -h, bw, h);
-
-        // Top cap glow highlight
-        targetCtx.fillStyle = '#ffffff';
-        targetCtx.fillRect(x, -h - 2, bw, 2);
       }
       targetCtx.restore();
     }
@@ -1128,12 +1131,20 @@
         if (t < layer.startTime || t >= layer.startTime + layer.duration) continue;
 
         targetCtx.save();
-        targetCtx.globalAlpha = Math.max(0, Math.min(1, Number(layer.opacity ?? 1)));
+        const localTime = Math.max(0, t - layer.startTime);
+        const progress = Math.max(0, Math.min(1, localTime / Math.max(0.1, layer.duration)));
+        const anim = layer.anim || 'none';
+        let animAlpha = 1, animScale = 1, animOffsetY = 0, animOffsetX = 0;
+        if (anim === 'fade') animAlpha = Math.min(1, progress * 5, (1-progress) * 5);
+        else if (anim === 'pulse') animScale = 1 + Math.sin(localTime * Math.PI * 2) * 0.08;
+        else if (anim === 'bounce') animOffsetY = -Math.abs(Math.sin(localTime * Math.PI * 2)) * 18;
+        else if (anim === 'slide') animOffsetX = (1-progress) * -Math.min(cw * 0.25, 120);
+        targetCtx.globalAlpha = Math.max(0, Math.min(1, Number(layer.opacity ?? 1) * animAlpha));
         targetCtx.shadowColor = layer.shadowBlur > 0 ? (layer.color || '#000000') : 'transparent';
         targetCtx.shadowBlur = Math.max(0, Number(layer.shadowBlur) || 0);
         const px = (cw * (layer.x ?? 50)) / 100;
         const py = (ch * (layer.y ?? 20)) / 100;
-        targetCtx.translate(px, py);
+        targetCtx.translate(px + animOffsetX, py + animOffsetY);\n        targetCtx.scale(animScale, animScale);
         const fontSize = Math.max(10, Math.round((layer.size || 32) * (cw / 360)));
         targetCtx.font = `${layer.weight || '700'} ${fontSize}px ${layer.font || 'Inter, sans-serif'}`;
         targetCtx.textAlign = layer.align || 'center';
@@ -1533,9 +1544,9 @@
         showToast('Codec MP4 H.264/AAC tidak didukung perangkat.');
         return;
       }
-      const duration = Math.max(1, Math.min(600, Number(state.duration) || 30));
+      const duration = Math.max(1, Math.min(600, Number(state.duration) || 30));\n      const renderAspect = document.getElementById("renderAspect").value;\n      if (renderAspect && ASPECT_RATIOS[renderAspect]) { state.aspect = renderAspect; document.getElementById("aspectSelect").value = renderAspect; resizeCanvas(); }
       const fps = Math.max(12, Math.min(60, parseInt(document.getElementById('renderFps').value, 10) || 30));
-      const bitrateMbps = Math.max(1, Math.min(20, parseFloat(document.getElementById('renderBitrateSlider').value) || 8));
+      const quality = document.getElementById('renderVideoQuality').value;\n      const qualityBitrate = ({low:3,medium:5,high:8,ultra:16})[quality] || 8;\n      const bitrateMbps = Math.max(1, Math.min(20, parseFloat(document.getElementById('renderBitrateSlider').value) || qualityBitrate));
       const canvasStream = canvas.captureStream(fps);
       let stream = canvasStream;
       let recorder;
@@ -1550,7 +1561,7 @@
         recorder = new MediaRecorder(stream, {
           mimeType,
           videoBitsPerSecond: Math.round(bitrateMbps * 1000000),
-          audioBitsPerSecond: 192000
+          audioBitsPerSecond: Number(document.getElementById('renderAudioQuality').value || 192) * 1000
         });
       } catch (err) {
         canvasStream.getTracks().forEach(track => track.stop());
