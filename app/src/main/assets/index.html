@@ -1813,7 +1813,8 @@
           }
         }
       }
-      if (state.isPlaying) {
+      const liveAudio = !!(audioEngine.micStream || (state.audioEl && !state.audioEl.paused && !state.audioEl.ended));
+      if (state.isPlaying || liveAudio) {
         document.getElementById('timeDisplay').textContent = fmtTime(state.currentTime);
         document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(state.duration)}`;
         document.getElementById('timelineScrubber').value = state.currentTime;
