@@ -108,6 +108,20 @@ object NativeAudioTimelineMixer {
             val inputFormat = extractor.getTrackFormat(track)
             val mime = inputFormat.getString(MediaFormat.KEY_MIME) ?: error("Format audio tidak dikenal")
             extractor.seekTo(clip.trimStartUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            if (mime == MediaFormat.MIMETYPE_AUDIO_RAW) {
+                val sampleRate = inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                val channels = inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                require(channels in 1..2) { "Audio PCM multichannel di atas stereo belum didukung" }
+                val pcmEncoding = if (inputFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                    inputFormat.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                } else android.media.AudioFormat.ENCODING_PCM_16BIT
+                require(pcmEncoding == android.media.AudioFormat.ENCODING_PCM_16BIT) {
+                    "Mixer audio hanya menerima PCM 16-bit"
+                }
+                copyRawPcmClip(extractor, clip, output, sampleRate, channels, inputFormat)
+                check(output.exists() && output.length() >= 2L) { "Klip PCM tidak memiliki sampel audio" }
+                return DecodedPcm(output, sampleRate, channels)
+            }
             decoder = MediaCodec.createDecoderByType(mime).also {
                 it.configure(inputFormat, null, null, 0)
                 it.start()
@@ -204,6 +218,47 @@ object NativeAudioTimelineMixer {
             try { decoder?.stop() } catch (_: Exception) {}
             try { decoder?.release() } catch (_: Exception) {}
             extractor.release()
+        }
+    }
+
+    private fun copyRawPcmClip(
+        extractor: MediaExtractor,
+        clip: AudioTimelineClip,
+        output: File,
+        sampleRate: Int,
+        channels: Int,
+        format: MediaFormat
+    ) {
+        val bytesPerFrame = channels * 2
+        val capacity = if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+            format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE).coerceAtLeast(4 * 1024 * 1024)
+        } else 4 * 1024 * 1024
+        val buffer = ByteBuffer.allocateDirect(capacity)
+        output.outputStream().buffered().use { stream ->
+            while (true) {
+                val sampleTime = extractor.sampleTime
+                if (sampleTime < 0L || sampleTime >= clip.trimEndUs) break
+                buffer.clear()
+                val size = extractor.readSampleData(buffer, 0)
+                if (size <= 0) break
+                val frames = size / bytesPerFrame
+                val firstFrame = max(
+                    0L,
+                    ceil((clip.trimStartUs - sampleTime).toDouble() * sampleRate / 1_000_000.0).toLong()
+                ).coerceAtMost(frames.toLong()).toInt()
+                val lastFrame = min(
+                    frames.toLong(),
+                    ceil((clip.trimEndUs - sampleTime).toDouble() * sampleRate / 1_000_000.0).toLong()
+                ).toInt()
+                if (lastFrame > firstFrame) {
+                    val bytes = ByteArray((lastFrame - firstFrame) * bytesPerFrame)
+                    buffer.position(firstFrame * bytesPerFrame)
+                    buffer.limit(lastFrame * bytesPerFrame)
+                    buffer.get(bytes)
+                    stream.write(bytes)
+                }
+                extractor.advance()
+            }
         }
     }
 
