@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - fix/fast-render-functional-audit
+      - test/full-tools-functional-audit
   pull_request:
     branches:
       - main
