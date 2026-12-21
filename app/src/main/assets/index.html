@@ -646,7 +646,7 @@
             </div>
             <div>
               <label class="text-muted-gold font-semibold block mb-0.5">Hardware Accel</label>
-              <select id="renderHwAccel" class="w-full rounded px-1.5 py-1 text-[10px]"><option value="auto" selected>Otomatis oleh WebView</option></select>
+              <select id="renderHwAccel" class="w-full rounded px-1.5 py-1 text-[10px]"><option value="auto" selected>Otomatis oleh Android MediaCodec</option></select>
             </div>
           </div>
           <div>
@@ -1776,7 +1776,7 @@
         showToast(`Durasi proyek: ${d} detik`);
       });
 
-      // Native encoder capability discovery. This is diagnostic only; WebView export remains the active path.
+      // Native encoder capability discovery for the active Android render path.
       window.onNativeEncoderCapabilities = (callbackId, info) => {
         if (callbackId !== 'native_encoder_probe') return;
         const target = document.getElementById('nativeEncoderStatus');
