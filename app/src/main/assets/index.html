@@ -870,6 +870,7 @@
       if (type === 'image') {
         const img = new Image();
         img.onload = () => drawFrame();
+        img.onerror = () => showToast('Gagal membaca gambar. Periksa izin akses file.');
         img.src = dataUrl;
         const item = { id: id || nextId('img'), type: 'image', name: name || 'Image', url: dataUrl, el: img, duration: duration || 5 };
         state.mediaLibrary.push(item);
@@ -879,7 +880,8 @@
         v.src = dataUrl;
         v.muted = true;
         v.playsInline = true;
-        v.preload = 'auto';
+        v.preload = 'metadata';
+        v.onerror = () => showToast('Gagal membaca video. Format mungkin tidak didukung perangkat.');
         const item = { id: id || nextId('vid'), type: 'video', name: name || 'Video', url: dataUrl, el: v, duration: duration || 10 };
         state.mediaLibrary.push(item);
         v.onloadeddata = () => { try { if (v.currentTime === 0) v.currentTime = 0.01; } catch (e) {} drawFrame(); };
@@ -888,6 +890,7 @@
         const a = new Audio();
         a.src = dataUrl;
         a.preload = 'metadata';
+        a.onerror = () => showToast('Gagal membaca audio. Format mungkin tidak didukung perangkat.');
         const item = { id: id || nextId('aud'), type: 'audio', name: name || 'Audio', url: dataUrl, el: a, duration: duration || 0 };
         state.mediaLibrary.push(item);
         a.onloadedmetadata = () => {
@@ -1106,6 +1109,9 @@
         if (t < layer.startTime || t >= layer.startTime + layer.duration) continue;
 
         targetCtx.save();
+        targetCtx.globalAlpha = Math.max(0, Math.min(1, Number(layer.opacity ?? 1)));
+        targetCtx.shadowColor = layer.shadowBlur > 0 ? (layer.color || '#000000') : 'transparent';
+        targetCtx.shadowBlur = Math.max(0, Number(layer.shadowBlur) || 0);
         const px = (cw * (layer.x ?? 50)) / 100;
         const py = (ch * (layer.y ?? 20)) / 100;
         targetCtx.translate(px, py);
