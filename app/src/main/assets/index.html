@@ -807,11 +807,13 @@
       try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
 
       if (vizGesture.pointers.size === 1) {
+        pushHistory();
         vizGesture.startX = pt.x;
         vizGesture.startY = pt.y;
         vizGesture.origX = state.viz.x ?? 50;
         vizGesture.origY = state.viz.y ?? 55;
       } else if (vizGesture.pointers.size === 2) {
+        pushHistory();
         const pts = Array.from(vizGesture.pointers.values());
         vizGesture.startDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
         vizGesture.startAngle = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
@@ -1374,6 +1376,7 @@
         drawFrame();
       });
       document.getElementById('btnVizBarsMinus').addEventListener('click', () => {
+        pushHistory();
         state.viz.bars = Math.max(8, state.viz.bars - 4);
         document.getElementById('vizBars').value = state.viz.bars;
         document.getElementById('vizBarsVal').textContent = state.viz.bars;
@@ -1381,6 +1384,7 @@
         drawFrame();
       });
       document.getElementById('btnVizBarsPlus').addEventListener('click', () => {
+        pushHistory();
         state.viz.bars = Math.min(192, state.viz.bars + 4);
         document.getElementById('vizBars').value = state.viz.bars;
         document.getElementById('vizBarsVal').textContent = state.viz.bars;
@@ -1392,7 +1396,12 @@
       bindR('vizY', 'y', 'vizYVal', '%');
 
       document.getElementById('btnResetVizTransform').addEventListener('click', () => {
+        pushHistory();
         state.viz.x = 50; state.viz.y = 55; state.viz.scale = 1.0; state.viz.rotation = 0;
+        document.getElementById('vizScale').value = '1';
+        document.getElementById('vizScaleVal').textContent = '1';
+        document.getElementById('vizY').value = '55';
+        document.getElementById('vizYVal').textContent = '55%';
         drawFrame();
         showToast('Transformasi visualizer direset');
       });
@@ -1429,7 +1438,10 @@
 
       document.getElementById('timelineScrubber').addEventListener('input', (e) => {
         state.currentTime = parseFloat(e.target.value) || 0;
-        if (state.audioEl) state.audioEl.currentTime = state.currentTime;
+        if (state.audioEl && Number.isFinite(state.audioEl.duration)) state.audioEl.currentTime = Math.min(state.currentTime, Math.max(0, state.audioEl.duration - 0.05));
+        state.mediaLibrary.filter(item => item.type === 'video' && item.el).forEach(item => {
+          if (Number.isFinite(item.el.duration)) item.el.currentTime = Math.min(state.currentTime, Math.max(0, item.el.duration - 0.05));
+        });
         document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(state.duration)}`;
         document.getElementById('timeDisplay').textContent = fmtTime(state.currentTime);
         drawFrame();
