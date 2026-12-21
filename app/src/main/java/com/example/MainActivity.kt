@@ -187,15 +187,29 @@ class MainActivity : ComponentActivity() {
         fun startNativeRender(duration: Float, fps: Int, bitrateMbps: Float) {
             runOnUiThread {
                 webViewRef?.evaluateJavascript(
-                    "window.updateRenderProgress(0, 'Ekspor MP4 belum tersedia: encoder video belum diimplementasikan. Tidak ada file yang dibuat.');",
+                    "window.updateRenderProgress(0, 'Gunakan encoder MP4 MediaRecorder yang tersedia pada WebView perangkat.');",
                     null
                 )
-                Toast.makeText(
-                    context,
-                    "Ekspor MP4 belum tersedia. Tidak ada video palsu yang disimpan.",
-                    Toast.LENGTH_LONG
-                ).show()
             }
+        }
+
+        @JavascriptInterface
+        fun saveRenderedVideo(base64Data: String, title: String) {
+            Thread {
+                try {
+                    require(base64Data.length <= 125_000_000) { "File melebihi batas transfer 90 MB" }
+                    val bytes = android.util.Base64.decode(base64Data, android.util.Base64.DEFAULT)
+                    require(bytes.size >= 12) { "Data video kosong atau tidak valid" }
+                    val mp4Signature = bytes.copyOfRange(4, 8).toString(Charsets.US_ASCII)
+                    require(mp4Signature == "ftyp") { "Data yang diterima bukan kontainer MP4" }
+                    saveVideoToGallery(bytes, title.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80).ifBlank { "fast-render-studio" })
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        Toast.makeText(this@MainActivity, "Gagal menyimpan MP4: ${e.message}", Toast.LENGTH_LONG).show()
+                        webViewRef?.evaluateJavascript("document.getElementById('renderStatus').textContent = 'Gagal menyimpan MP4: ' + ${org.json.JSONObject.quote(e.message ?: "unknown error")};", null)
+                    }
+                }
+            }.start()
         }
     }
 }
