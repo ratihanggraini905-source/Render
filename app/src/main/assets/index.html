@@ -884,6 +884,13 @@
         v.onerror = () => showToast('Gagal membaca video. Format mungkin tidak didukung perangkat.');
         const item = { id: id || nextId('vid'), type: 'video', name: name || 'Video', url: dataUrl, el: v, duration: duration || 10 };
         state.mediaLibrary.push(item);
+        v.onloadedmetadata = () => {
+          if (Number.isFinite(v.duration) && v.duration > 0) {
+            item.duration = Math.ceil(v.duration);
+            const layer = state.layers.find(x => x.mediaId === item.id);
+            if (layer) { layer.duration = item.duration; renderLayerList(); }
+          }
+        };
         v.onloadeddata = () => { try { if (v.currentTime === 0) v.currentTime = 0.01; } catch (e) {} drawFrame(); };
         window.useMediaItem(item.id);
       } else if (type === 'audio') {
@@ -1333,12 +1340,16 @@
         drawFrame();
       });
 
-      document.getElementById('vizMode').addEventListener('change', (e) => { state.viz.enabled = true; state.viz.mode = e.target.value; updateVizButton(); drawFrame(); });
-      document.getElementById('vizColorMode').addEventListener('change', (e) => { state.viz.enabled = true; state.viz.colorMode = e.target.value; updateVizButton(); drawFrame(); });
+      document.getElementById('vizMode').addEventListener('change', (e) => { pushHistory(); state.viz.enabled = true; state.viz.mode = e.target.value; updateVizButton(); drawFrame(); });
+      document.getElementById('vizColorMode').addEventListener('change', (e) => { pushHistory(); state.viz.enabled = true; state.viz.colorMode = e.target.value; updateVizButton(); drawFrame(); });
+      document.getElementById('vizCustomColor').addEventListener('pointerdown', pushHistory, { once: true });
       document.getElementById('vizCustomColor').addEventListener('input', (e) => { state.viz.enabled = true; state.viz.customColor = e.target.value; updateVizButton(); drawFrame(); });
 
       const bindR = (id, key, labelId, suffix = '') => {
-        document.getElementById(id).addEventListener('input', (e) => {
+        const control = document.getElementById(id);
+        control.addEventListener('pointerdown', pushHistory, { once: true });
+        control.addEventListener('keydown', pushHistory, { once: true });
+        control.addEventListener('input', (e) => {
           state.viz.enabled = true;
           state.viz[key] = parseFloat(e.target.value);
           document.getElementById(labelId).textContent = `${e.target.value}${suffix}`;
