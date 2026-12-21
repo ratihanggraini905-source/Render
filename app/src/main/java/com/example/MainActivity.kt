@@ -194,6 +194,22 @@ class MainActivity : ComponentActivity() {
     }
 
 
+    override fun onDestroy() {
+        nativeRenderCancelled.set(true)
+        try {
+            nativeRenderExecutor.execute {
+                nativeEncoder?.close()
+                nativeEncoder = null
+                nativeRenderOutput?.delete()
+                nativeRenderOutput = null
+            }
+            nativeRenderExecutor.shutdown()
+        } catch (_: Exception) {
+        }
+        super.onDestroy()
+    }
+
+
     inner class AndroidBridge(private val context: Context) {
         @JavascriptInterface
         fun openPicker(type: String) {
