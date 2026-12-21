@@ -1066,19 +1066,23 @@
       const width=cw*.88*(state.viz.scale||1),step=width/count,len=data?data.length:0;
       const sensitivity=(state.viz.sens||1.5)*1.8,glow=Number(state.viz.glow)||0,now=Date.now()*.001;
       if(!Array.isArray(state.viz.barValues)||state.viz.barValues.length!==count)state.viz.barValues=new Array(count).fill(.12);
+      if(!Array.isArray(state.viz.barPeaks)||state.viz.barPeaks.length!==count)state.viz.barPeaks=new Array(count).fill(.035);
       const values=Array.from({length:count},(_,i)=>{
-        // Spread every bar across the complete FFT range, including the far-right/high-frequency bins.
-        const position=count>1?i/(count-1):0;
-        const bin=Math.min(Math.max(0,len-1),Math.floor(Math.pow(position,1.35)*Math.max(1,len-1)));
-        const nextBin=Math.min(Math.max(0,len-1),bin+Math.max(1,Math.floor(len/count)));
-        let raw;
+        // Assign each bar its own contiguous FFT band so the rightmost bar receives the highest bins.
+        const start=len?Math.min(len-1,Math.floor(i*len/count)):0;
+        const end=len?Math.min(len-1,Math.max(start,Math.floor((i+1)*len/count)-1)):0;
+        let raw=0;
         if(data&&len){
-          let peak=0;
-          for(let b=bin;b<=nextBin;b++) peak=Math.max(peak,(data[b]||0)/255);
-          // Compression lifts quieter high-frequency bands without making every bar identical.
-          raw=Math.sqrt(peak);
+          for(let b=start;b<=end;b++) raw=Math.max(raw,(data[b]||0)/255);
+          // Per-band peak tracking (fast attack, slow release) compensates for naturally quieter treble bins.
+          const oldPeak=Number.isFinite(state.viz.barPeaks[i])?state.viz.barPeaks[i]:.035;
+          const bandPeak=Math.max(raw,oldPeak*.985,.035);
+          state.viz.barPeaks[i]=bandPeak;
+          const normalized=raw/Math.max(.045,bandPeak*.72);
+          raw=Math.sqrt(Math.max(0,Math.min(1,normalized)));
         }else{
           raw=.16+(Math.sin(now*2.1+i*.31)+1)*.16;
+          state.viz.barPeaks[i]=Math.max(raw,state.viz.barPeaks[i]*.985,.035);
         }
         const target=Math.max(.035,Math.min(1,raw*sensitivity));
         const previous=Number.isFinite(state.viz.barValues[i])?state.viz.barValues[i]:.12;
