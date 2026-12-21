@@ -22,6 +22,8 @@ const required = [
   "const mode=state.viz.mode||'bars'", "const anim = layer.anim || 'none'",
   'renderResolution', 'renderFps', 'renderAspect', 'renderVideoQuality',
   'renderAudioQuality', 'renderBitrateSlider', 'restoreCanvasSize',
+  'function syncVideoLayers(', 'syncVideoLayers(state.currentTime, state.isPlaying)',
+  'item.duration = v.duration',
   'btnImportVideo', 'btnImportImage', 'btnImportAudio', 'btnToggleMic',
   'btnAddText', 'btnUndo', 'btnRedo', 'btnStartRender', 'btnCancelRender'
 ];
