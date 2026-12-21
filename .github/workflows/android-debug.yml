@@ -44,6 +44,9 @@ jobs:
             -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
 
+      - name: Validate editor tools and JavaScript syntax
+        run: node scripts/verify-editor.mjs
+
       - name: Build debug APK
         run: gradle :app:assembleDebug --no-daemon --stacktrace
 
