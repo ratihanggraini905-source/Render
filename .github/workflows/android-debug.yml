@@ -10,6 +10,7 @@ on:
       - feature/native-encoder-capability-preflight
       - feature/native-video-encoder-egl-stage1
       - feature/native-timeline-audio-render-stage2
+      - feature/visualizer-overlay-previews
   pull_request:
     branches:
       - main
