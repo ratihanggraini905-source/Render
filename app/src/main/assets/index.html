@@ -1776,7 +1776,7 @@
       const restoreCanvasSize = () => {
         canvas.width = previousCanvasSize.width;
         canvas.height = previousCanvasSize.height;
-        drawFrame(ctx, canvas.width, canvas.height, state.currentTime, state.isRendering);
+        drawFrame(ctx, canvas.width, canvas.height, state.currentTime, false);
       };
       const canvasStream = canvas.captureStream(fps);
       let stream = canvasStream;
@@ -1919,7 +1919,7 @@
         document.getElementById('timeDisplay').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(Math.ceil(state.duration))}`;
         document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(Math.ceil(state.duration))}`;
         if (!isTimelineSeeking) document.getElementById('timelineScrubber').value = state.currentTime;
-        drawFrame(ctx, canvas.width, canvas.height, state.currentTime, false);
+        drawFrame(ctx, canvas.width, canvas.height, state.currentTime, state.isRendering);
       }
       requestAnimationFrame(loop);
     }
