@@ -75,9 +75,7 @@ jobs:
           emulator-boot-timeout: 900
           script: |
             adb wait-for-device
-            ready=0
-            for attempt in $(seq 1 150); do if adb shell cmd package list packages >/dev/null 2>&1; then ready=1; break; fi; sleep 2; done
-            test "$ready" -eq 1
+            ready=0; for attempt in $(seq 1 150); do if adb shell cmd package list packages >/dev/null 2>&1; then ready=1; break; fi; sleep 2; done; test "$ready" -eq 1
             adb shell settings put global window_animation_scale 0
             adb shell settings put global transition_animation_scale 0
             adb shell settings put global animator_duration_scale 0
