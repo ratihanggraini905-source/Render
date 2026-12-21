@@ -282,6 +282,7 @@ class MainActivity : ComponentActivity() {
             durationSeconds: Float,
             audioId: String,
             title: String,
+            codecName: String,
             callbackId: String
         ) {
             nativeRenderCancelled.set(false)
@@ -308,7 +309,7 @@ class MainActivity : ComponentActivity() {
                     val encoder = NativeVideoEncoder(
                         output, width, height, fps,
                         (bitrateMbps.coerceIn(0.25f, 100f) * 1_000_000f).toInt(),
-                        audioTemp, durationUs
+                        audioTemp, durationUs, codecName
                     )
                     encoder.start()
                     nativeRenderOutput = output
