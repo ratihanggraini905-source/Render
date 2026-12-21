@@ -721,6 +721,52 @@
         peakEnv: 0.35
       }
     };
+    // Real editor history: snapshots contain editable project state, not media bytes.
+    const undoStack = [];
+    const redoStack = [];
+    function captureEditorState() {
+      return JSON.stringify({
+        aspect: state.aspect,
+        duration: state.duration,
+        layers: state.layers,
+        viz: { ...state.viz, barValues: [], barPeaks: [] }
+      });
+    }
+    function pushHistory() {
+      const snapshot = captureEditorState();
+      if (undoStack[undoStack.length - 1] !== snapshot) {
+        undoStack.push(snapshot);
+        if (undoStack.length > 60) undoStack.shift();
+      }
+      redoStack.length = 0;
+    }
+    function restoreEditorState(snapshot) {
+      const saved = JSON.parse(snapshot);
+      state.aspect = saved.aspect || state.aspect;
+      state.duration = saved.duration || state.duration;
+      state.layers = Array.isArray(saved.layers) ? saved.layers : [];
+      if (saved.viz) Object.assign(state.viz, saved.viz);
+      document.getElementById('aspectSelect').value = state.aspect;
+      document.getElementById('durationInput').value = state.duration;
+      document.getElementById('timelineScrubber').max = state.duration;
+      renderLayerList();
+      renderPresetGrid();
+      updateVizButton();
+      drawFrame();
+    }
+    function undoEditor() {
+      if (!undoStack.length) { showToast('Tidak ada perubahan untuk dibatalkan'); return; }
+      redoStack.push(captureEditorState());
+      restoreEditorState(undoStack.pop());
+      showToast('Undo berhasil');
+    }
+    function redoEditor() {
+      if (!redoStack.length) { showToast('Tidak ada perubahan untuk diulang'); return; }
+      undoStack.push(captureEditorState());
+      restoreEditorState(redoStack.pop());
+      showToast('Redo berhasil');
+    }
+
 
     let idCounter = 1;
     const nextId = (prefix) => `${prefix}_${idCounter++}`;
@@ -1126,6 +1172,7 @@
         return;
       }
       const newLayer = { id: nextId('lyr'), mediaId: item.id, type: item.type, name: item.name, visible: true, startTime: 0, duration: 10 };
+      pushHistory();
       state.layers.push(newLayer);
       state.selectedLayerId = newLayer.id;
       renderLayerList();
@@ -1134,6 +1181,7 @@
     };
 
     window.removeMediaItem = (id) => {
+      pushHistory();
       state.mediaLibrary = state.mediaLibrary.filter(m => m.id !== id);
       state.layers = state.layers.filter(l => l.mediaId !== id);
       renderMediaList();
@@ -1160,9 +1208,10 @@
 
     window.toggleLayerVis = (id) => {
       const l = state.layers.find(x => x.id === id);
-      if (l) { l.visible = !l.visible; renderLayerList(); drawFrame(); }
+      if (l) { pushHistory(); l.visible = !l.visible; renderLayerList(); drawFrame(); }
     };
     window.deleteLayer = (id) => {
+      pushHistory();
       state.layers = state.layers.filter(l => l.id !== id);
       renderLayerList();
       drawFrame();
@@ -1177,6 +1226,7 @@
       }
       grid.innerHTML = html;
       window.applyPreset = (i) => {
+        pushHistory();
         state.viz.enabled = true;
         state.viz.preset = i;
         updateVizButton();
@@ -1230,6 +1280,7 @@
       });
 
       document.getElementById('aspectSelect').addEventListener('change', (e) => {
+        pushHistory();
         state.aspect = e.target.value;
         resizeCanvas();
       });
@@ -1259,8 +1310,8 @@
         if (state.audioEl) state.audioEl.pause();
       });
 
-      document.getElementById('btnUndo').addEventListener('click', () => showToast('Undo action'));
-      document.getElementById('btnRedo').addEventListener('click', () => showToast('Redo action'));
+      document.getElementById('btnUndo').addEventListener('click', undoEditor);
+      document.getElementById('btnRedo').addEventListener('click', redoEditor);
 
       document.getElementById('audioVolume').addEventListener('input', (e) => {
         const v = parseFloat(e.target.value);
@@ -1270,6 +1321,7 @@
 
       document.getElementById('btnToggleMic').addEventListener('click', () => audioEngine.toggleMic());
       document.getElementById('btnToggleViz').addEventListener('click', () => {
+        pushHistory();
         state.viz.enabled = !state.viz.enabled;
         updateVizButton();
         drawFrame();
@@ -1324,6 +1376,7 @@
       document.getElementById('btnAddText').addEventListener('click', () => {
         const txt = document.getElementById('textInput').value.trim();
         if (!txt) { showToast('Ketik teks terlebih dahulu'); return; }
+        pushHistory();
         state.layers.push({
           id: nextId('txt'),
           type: 'text',
@@ -1359,6 +1412,7 @@
       });
 
       document.getElementById('btnApplyDuration').addEventListener('click', () => {
+        pushHistory();
         const d = Math.max(1, parseInt(document.getElementById('durationInput').value, 10) || 30);
         state.duration = d;
         document.getElementById('timelineScrubber').max = d;
