@@ -1820,6 +1820,8 @@
         state.isRendering = false;
         if (state.audioEl && audioStarted) state.audioEl.pause();
         canvasStream.getTracks().forEach(track => track.stop());
+        // Restore the editor preview dimensions after export, including cancellation.
+        restoreCanvasSize();
         if (state.renderCancelled) { status.textContent = 'Ekspor dibatalkan.'; chunks = []; return; }
         const blob = new Blob(chunks, { type: 'video/mp4' });
         chunks = [];
@@ -1861,15 +1863,31 @@
       };
       recorder.ondataavailable = event => { if (event.data && event.data.size) chunks.push(event.data); };
       recorder.onerror = event => {
-        state.isRendering = false; state.isPlaying = false;
-        status.textContent = 'Perekaman gagal: ' + (event.error?.message || 'kesalahan MediaRecorder');
+        state.isRendering = false;
+        state.isPlaying = false;
+        if (state.audioEl && audioStarted) state.audioEl.pause();
+        window.__activeRenderRecorder = null;
         canvasStream.getTracks().forEach(track => track.stop());
+        restoreCanvasSize();
+        status.textContent = 'Perekaman gagal: ' + (event.error?.message || 'kesalahan MediaRecorder');
       };
       recorder.onstop = () => {
         window.__activeRenderRecorder = null;
         finish();
       };
-      recorder.start(1000);
+      try {
+        recorder.start(1000);
+      } catch (err) {
+        window.__activeRenderRecorder = null;
+        state.isRendering = false;
+        state.isPlaying = false;
+        if (state.audioEl && audioStarted) state.audioEl.pause();
+        canvasStream.getTracks().forEach(track => track.stop());
+        restoreCanvasSize();
+        status.textContent = 'Gagal memulai perekaman: ' + (err.message || err);
+        showToast('Perekaman MP4 gagal dimulai.');
+        return;
+      }
       stopTimer = setInterval(() => {
         const elapsed = (performance.now() - startedAt) / 1000;
         const progress = Math.min(99, Math.floor(elapsed / duration * 100));
