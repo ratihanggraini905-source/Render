@@ -189,22 +189,16 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface
         fun startNativeRender(duration: Float, fps: Int, bitrateMbps: Float) {
             runOnUiThread {
-                Toast.makeText(context, "Memulai Native Rendering H.264 (${fps}fps)...", Toast.LENGTH_SHORT).show()
+                webViewRef?.evaluateJavascript(
+                    "window.updateRenderProgress(0, 'Ekspor MP4 belum tersedia: encoder video belum diimplementasikan. Tidak ada file yang dibuat.');",
+                    null
+                )
+                Toast.makeText(
+                    context,
+                    "Ekspor MP4 belum tersedia. Tidak ada video palsu yang disimpan.",
+                    Toast.LENGTH_LONG
+                ).show()
             }
-            Thread {
-                try {
-                    for (p in 10..90 step 20) {
-                        Thread.sleep(300)
-                        runOnUiThread {
-                            webViewRef?.evaluateJavascript("window.updateRenderProgress($p, 'Merender frame $p%...');", null)
-                        }
-                    }
-                    Thread.sleep(400)
-                    runOnUiThread {
-                        webViewRef?.evaluateJavascript("window.updateRenderProgress(100, 'Native Render Selesai (H.264 / AAC)!'); showToast('Render MP4 Selesai');", null)
-                    }
-                } catch (e: Exception) {}
-            }.start()
         }
     }
 }
