@@ -1498,6 +1498,9 @@
         state.renderCancelled = true;
         state.isPlaying = false;
         if (state.audioEl) state.audioEl.pause();
+        if (window.__activeRenderRecorder && window.__activeRenderRecorder.state !== 'inactive') {
+          try { window.__activeRenderRecorder.stop(); } catch (err) {}
+        }
         document.getElementById('renderBar').style.width = '0%';
         document.getElementById('renderStatus').textContent = 'Membatalkan ekspor...';
         document.getElementById('renderPctVal').textContent = '0%';
@@ -1563,6 +1566,7 @@
       }
       state.isRendering = true;
       state.renderCancelled = false;
+      window.__activeRenderRecorder = recorder;
       state.isPlaying = true;
       state.currentTime = 0;
       state.lastFrameTime = 0;
@@ -1625,7 +1629,10 @@
         status.textContent = 'Perekaman gagal: ' + (event.error?.message || 'kesalahan MediaRecorder');
         canvasStream.getTracks().forEach(track => track.stop());
       };
-      recorder.onstop = finish;
+      recorder.onstop = () => {
+        window.__activeRenderRecorder = null;
+        finish();
+      };
       recorder.start(1000);
       stopTimer = setInterval(() => {
         const elapsed = (performance.now() - startedAt) / 1000;
