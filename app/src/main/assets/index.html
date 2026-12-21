@@ -1954,13 +1954,27 @@
     async function sampleTimelineAudio(projectTime, samplePlaybackRate = 1) {
       const el = state.audioEl;
       if (!el || !audioEngine.analyser) { audioEngine.offlineFreqData = null; return; }
+      const activeAudioLayer = state.layers.find(layer =>
+        layer.type === 'audio' && layer.visible && layer.mediaId === state.activeAudioId
+      );
+      if (activeAudioLayer) {
+        const layerStart = Math.max(0, Number(activeAudioLayer.startTime) || 0);
+        const layerEnd = layerStart + Math.max(0, Number(activeAudioLayer.duration) || 0);
+        if (projectTime < layerStart || projectTime >= layerEnd) {
+          audioEngine.offlineFreqData = null;
+          return;
+        }
+      }
+      const sourceTime = activeAudioLayer
+        ? Math.max(0, (Number(activeAudioLayer.trimStart) || 0) + projectTime - (Number(activeAudioLayer.startTime) || 0))
+        : projectTime;
       const previousRate = el.playbackRate;
       const previousGain = audioEngine.gain ? audioEngine.gain.gain.value : 1;
       audioEngine.offlineFreqData = null;
       try {
         el.pause();
         const maxTime = Number.isFinite(el.duration) ? Math.max(0, el.duration - 0.025) : projectTime;
-        const target = Math.max(0, Math.min(maxTime, projectTime));
+        const target = Math.max(0, Math.min(maxTime, sourceTime));
         if (Math.abs(el.currentTime - target) > 0.025) {
           await new Promise((resolve, reject) => {
             let settled = false;
@@ -2041,7 +2055,7 @@
               startTime: Math.max(0, Number(layer.startTime) || 0),
               trimStart,
               trimEnd,
-              gain: Math.max(0, Math.min(2, Number(layer.gain ?? 1)))
+              gain: Math.max(0, Math.min(2, Number(layer.gain ?? 1) * audioGain))
             };
           })
           .filter(clip => clip.trimEnd > clip.trimStart);
