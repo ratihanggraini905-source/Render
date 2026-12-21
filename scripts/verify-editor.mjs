@@ -6,6 +6,7 @@ const html = fs.readFileSync('app/src/main/assets/index.html', 'utf8');
 const mainActivity = fs.readFileSync('app/src/main/java/com/example/MainActivity.kt', 'utf8');
 const nativeEncoder = fs.readFileSync('app/src/main/java/com/example/NativeEncoderCapabilities.kt', 'utf8');
 const nativeVideoEncoder = fs.readFileSync('app/src/main/java/com/example/NativeVideoEncoder.kt', 'utf8');
+const nativeAudioTranscoder = fs.readFileSync('app/src/main/java/com/example/NativeAudioTranscoder.kt', 'utf8');
 const ids = [...html.matchAll(/\bid=["']([^"']+)["']/g)].map(m => m[1]);
 const duplicates = ids.filter((id, i) => ids.indexOf(id) !== i);
 assert.deepEqual([...new Set(duplicates)], [], 'HTML must not contain duplicate IDs');
@@ -26,8 +27,8 @@ const required = [
   'renderResolution', 'renderFps', 'renderAspect', 'renderVideoQuality',
   'renderAudioQuality', 'renderBitrateSlider', 'restoreCanvasSize',
   'function syncVideoLayers(', 'syncVideoLayers(state.currentTime, state.isPlaying)',
-  'function waitForRenderMediaReady(', 'function captureRenderFrame(',
-  'canvas.captureStream(0)', 'candidateTrack.requestFrame',
+  'function waitForRenderMediaReady(', 'async function seekTimelineVideos(',
+  'waitForNativeCallback(\'submitNativeFrame\'', 'waitForNativeCallback(\'finishNativeRender\'',
   'captureRenderFrame(now)', 'projectTime = state.currentTime',
   'item.duration = v.duration',
   'btnImportVideo', 'btnImportImage', 'btnImportAudio', 'btnToggleMic',
@@ -45,5 +46,10 @@ assert.ok(nativeVideoEncoder.includes('eglPresentationTimeANDROID'), 'Native vid
 assert.ok(nativeVideoEncoder.includes('MediaMuxer'), 'Native video encoder must mux MP4 output');
 assert.ok(nativeVideoEncoder.includes('signalEndOfInputStream()'), 'Native video encoder must signal end of stream');
 assert.ok(nativeVideoEncoder.includes('BUFFER_FLAG_CODEC_CONFIG'), 'Native video encoder must exclude codec config buffers from MP4 samples');
+assert.ok(nativeVideoEncoder.includes('audioExtractor') && nativeVideoEncoder.includes('writeAudioSamples()'), 'Native MP4 must include the AAC audio track');
+assert.ok(nativeAudioTranscoder.includes('MediaCodec.createDecoderByType') && nativeAudioTranscoder.includes('MediaCodec.createEncoderByType'), 'Imported audio must be decoded and transcoded to AAC');
+assert.ok(mainActivity.includes('fun submitNativeFrame(') && mainActivity.includes('fun finishNativeRender('), 'Android bridge must accept timeline frames and finalize native MP4');
+assert.ok(html.includes('window.onNativeFrameComplete') && html.includes('waitForNativeCallback(\'startNativeRender\''), 'Editor must wait for native frame pipeline callbacks');
+assert.ok(!html.includes('new MediaRecorder(') && !html.includes('canvas.captureStream('), 'Legacy WebView MediaRecorder export must be removed');
 assert.ok(!html.includes('<option value="h265">'), 'Unsupported H.265 option must not be offered');
 console.log(`PASS: ${scripts.length} inline script(s), ${ids.length} unique DOM IDs, DOM references and tool contracts.`);
