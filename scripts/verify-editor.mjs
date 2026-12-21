@@ -6,6 +6,8 @@ const html = fs.readFileSync('app/src/main/assets/index.html', 'utf8');
 const mainActivity = fs.readFileSync('app/src/main/java/com/example/MainActivity.kt', 'utf8');
 const nativeEncoder = fs.readFileSync('app/src/main/java/com/example/NativeEncoderCapabilities.kt', 'utf8');
 const nativeVideoEncoder = fs.readFileSync('app/src/main/java/com/example/NativeVideoEncoder.kt', 'utf8');
+const nativeAudioTranscoder = fs.readFileSync('app/src/main/java/com/example/NativeAudioTranscoder.kt', 'utf8');
+const nativeRenderTest = fs.readFileSync('app/src/androidTest/java/com/example/NativeRenderPipelineInstrumentedTest.kt', 'utf8');
 const ids = [...html.matchAll(/\bid=["']([^"']+)["']/g)].map(m => m[1]);
 const duplicates = ids.filter((id, i) => ids.indexOf(id) !== i);
 assert.deepEqual([...new Set(duplicates)], [], 'HTML must not contain duplicate IDs');
@@ -24,11 +26,12 @@ const required = [
   'function drawVisualizer(', 'function drawVisualizerOverlay(', 'function drawFrame(', 'async function startWebRender(',
   "const mode=state.viz.mode||'bars'", "const anim = layer.anim || 'none'",
   'renderResolution', 'renderFps', 'renderAspect', 'renderVideoQuality',
-  'renderAudioQuality', 'renderBitrateSlider', 'restoreCanvasSize',
+  'renderAudioQuality', 'renderBitrateSlider', 'const restore =',
   'function syncVideoLayers(', 'syncVideoLayers(state.currentTime, state.isPlaying)',
-  'function waitForRenderMediaReady(', 'function captureRenderFrame(',
-  'canvas.captureStream(0)', 'candidateTrack.requestFrame',
-  'captureRenderFrame(now)', 'projectTime = state.currentTime',
+  'function waitForRenderMediaReady(', 'async function seekTimelineVideos(',
+  'waitForNativeCallback(\'submitNativeFrame\'', 'waitForNativeCallback(\'finishNativeRender\'',
+  'async function sampleTimelineAudio(', 'audioEngine.offlineFreqData = null',
+  'projectTime = state.currentTime',
   'item.duration = v.duration',
   'btnImportVideo', 'btnImportImage', 'btnImportAudio', 'btnToggleMic',
   'btnAddText', 'btnUndo', 'btnRedo', 'btnStartRender', 'btnCancelRender',
@@ -45,5 +48,20 @@ assert.ok(nativeVideoEncoder.includes('eglPresentationTimeANDROID'), 'Native vid
 assert.ok(nativeVideoEncoder.includes('MediaMuxer'), 'Native video encoder must mux MP4 output');
 assert.ok(nativeVideoEncoder.includes('signalEndOfInputStream()'), 'Native video encoder must signal end of stream');
 assert.ok(nativeVideoEncoder.includes('BUFFER_FLAG_CODEC_CONFIG'), 'Native video encoder must exclude codec config buffers from MP4 samples');
+assert.ok(nativeVideoEncoder.includes('audioExtractor') && nativeVideoEncoder.includes('writeAudioSamples()'), 'Native MP4 must include the AAC audio track');
+assert.ok(nativeAudioTranscoder.includes('MediaCodec.createDecoderByType') && nativeAudioTranscoder.includes('MediaCodec.createEncoderByType'), 'Imported audio must be decoded and transcoded to AAC');
+assert.ok(nativeAudioTranscoder.includes('drainAacOutput()'), 'AAC encoder output must be drained while feeding PCM');
+assert.ok(nativeAudioTranscoder.includes('bitrate.coerceIn') && nativeAudioTranscoder.includes('gain'), 'Native AAC export must apply selected quality and audio volume');
+assert.ok(nativeAudioTranscoder.includes('MIMETYPE_AUDIO_RAW') && nativeAudioTranscoder.includes('transcodeRawPcmToAac'), 'WAV/raw PCM sources must be supported without an audio decoder');
+assert.ok(nativeRenderTest.includes('rawPcmAudioIsConvertedToAac'), 'Emulator must verify WAV/raw PCM audio conversion');
+assert.ok(mainActivity.includes('audioBitrateKbps') && mainActivity.includes('audioGain') && mainActivity.includes('codecName'), 'Android bridge must receive audio quality, volume and selected codec');
+assert.ok(html.includes('audioBitrateKbps, audioGain') && html.includes('(codecCaps && codecCaps.name)'), 'Editor must pass audio settings and selected codec to Android');
+assert.ok(nativeVideoEncoder.includes('createByCodecName'), 'Native renderer must use the selected encoder codec');
+assert.ok(nativeRenderTest.includes('nativeTimelineVideoAndTranscodedAudioProducePlayableMp4Tracks'), 'An end-to-end native MP4 emulator test is required');
+assert.ok(nativeRenderTest.includes('MIMETYPE_VIDEO_AVC') && nativeRenderTest.includes('MIMETYPE_AUDIO_AAC'), 'Emulator test must verify both AVC and AAC tracks');
+assert.ok(mainActivity.includes('fun submitNativeFrame(') && mainActivity.includes('fun finishNativeRender('), 'Android bridge must accept timeline frames and finalize native MP4');
+assert.ok(html.includes('window.onNativeFrameComplete') && html.includes('waitForNativeCallback(\'startNativeRender\''), 'Editor must wait for native frame pipeline callbacks');
+assert.ok(!html.includes('new MediaRecorder(') && !html.includes('canvas.captureStream('), 'Legacy WebView MediaRecorder export must be removed');
+assert.ok(!mainActivity.includes('fun saveRenderedVideo(') && !mainActivity.includes('saveVideoToGallery(videoBytes'), 'Legacy base64 MP4 save bridge must be removed');
 assert.ok(!html.includes('<option value="h265">'), 'Unsupported H.265 option must not be offered');
 console.log(`PASS: ${scripts.length} inline script(s), ${ids.length} unique DOM IDs, DOM references and tool contracts.`);

@@ -646,7 +646,7 @@
             </div>
             <div>
               <label class="text-muted-gold font-semibold block mb-0.5">Hardware Accel</label>
-              <select id="renderHwAccel" class="w-full rounded px-1.5 py-1 text-[10px]"><option value="auto" selected>Otomatis oleh WebView</option></select>
+              <select id="renderHwAccel" class="w-full rounded px-1.5 py-1 text-[10px]"><option value="auto" selected>Otomatis oleh Android MediaCodec</option></select>
             </div>
           </div>
           <div>
@@ -671,7 +671,7 @@
           <div id="renderBar" class="h-full bg-gradient-to-r from-[#d4af37] to-[#fbe89e] w-0 transition-all"></div>
         </div>
         <div class="flex items-center justify-between text-[9px]">
-          <span id="renderStatus" class="text-muted-gold font-mono">Ekspor MP4 belum tersedia.</span>
+          <span id="renderStatus" class="text-muted-gold font-mono">Siap untuk ekspor MP4 native.</span>
           <span id="renderPctVal" class="font-mono font-bold text-[#fbe89e]">0%</span>
         </div>
       </div>
@@ -992,6 +992,7 @@
       micStream: null,
       micSource: null,
       freqData: null,
+      offlineFreqData: null,
       ensure() {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!this.ctx && AC) {
@@ -1020,6 +1021,7 @@
         this.source.connect(this.analyser);
       },
       getFreq() {
+        if (this.offlineFreqData) return this.offlineFreqData;
         if (!this.analyser || !this.freqData) return null;
         this.analyser.getByteFrequencyData(this.freqData);
         return this.freqData;
@@ -1364,14 +1366,6 @@
       });
     }
 
-    function captureRenderFrame(now) {
-      const capture = window.__renderFrameCapture;
-      if (!capture || !capture.track || typeof capture.track.requestFrame !== 'function') return;
-      if (capture.lastCaptureAt === 0 || now - capture.lastCaptureAt >= capture.frameIntervalMs) {
-        capture.lastCaptureAt = now;
-        try { capture.track.requestFrame(); } catch (e) {}
-      }
-    }
 
     function drawFrame(targetCtx = ctx, cw = canvas.width, ch = canvas.height, t = state.currentTime, fastMode = false) {
       targetCtx.fillStyle = '#000000';
@@ -1782,7 +1776,7 @@
         showToast(`Durasi proyek: ${d} detik`);
       });
 
-      // Native encoder capability discovery. This is diagnostic only; WebView export remains the active path.
+      // Native encoder capability discovery for the active Android render path.
       window.onNativeEncoderCapabilities = (callbackId, info) => {
         if (callbackId !== 'native_encoder_probe') return;
         const target = document.getElementById('nativeEncoderStatus');
@@ -1791,9 +1785,9 @@
         const selected = info && info.selected;
         if (info && info.supported && selected) {
           const type = selected.hardwareAccelerated ? 'hardware' : 'software';
-          target.textContent = 'Encoder Android: AVC ' + type + ' ' + selected.name + ' • batas terdeteksi ' + selected.maxWidth + '×' + selected.maxHeight + ', ' + selected.maxFps + ' FPS. Jalur render native belum aktif.';
+          target.textContent = 'Encoder Android: AVC ' + type + ' ' + selected.name + ' • batas terdeteksi ' + selected.maxWidth + '×' + selected.maxHeight + ', ' + selected.maxFps + ' FPS. Jalur render native aktif.';
         } else {
-          target.textContent = 'Encoder Android: input Surface AVC tidak ditemukan; ekspor sementara memakai WebView.';
+          target.textContent = 'Encoder Android: input Surface AVC tidak ditemukan. Ekspor native tidak dapat dijalankan pada perangkat ini.';
         }
       };
 
@@ -1841,9 +1835,7 @@
         state.renderCancelled = true;
         state.isPlaying = false;
         if (state.audioEl) state.audioEl.pause();
-        if (window.__activeRenderRecorder && window.__activeRenderRecorder.state !== 'inactive') {
-          try { window.__activeRenderRecorder.stop(); } catch (err) {}
-        }
+        if (window.Android && typeof window.Android.cancelNativeRender === 'function') { try { window.Android.cancelNativeRender(); } catch (err) {} }
         document.getElementById('renderBar').style.width = '0%';
         document.getElementById('renderStatus').textContent = 'Membatalkan ekspor...';
         document.getElementById('renderPctVal').textContent = '0%';
@@ -1863,6 +1855,95 @@
       }
     };
 
+    const nativeRenderWaiters = new Map();
+    let nativeRenderSequence = 0;
+    function waitForNativeCallback(method, ...args) {
+      const callbackId = 'native_render_' + (++nativeRenderSequence);
+      return new Promise((resolve, reject) => {
+        const timeoutMs = method === 'submitNativeFrame' ? 60000 : 180000;
+        const timer = setTimeout(() => {
+          nativeRenderWaiters.delete(callbackId);
+          reject(new Error('Timeout menunggu respons encoder native.'));
+        }, timeoutMs);
+        nativeRenderWaiters.set(callbackId, { resolve, reject, timer });
+        try { window.Android[method](...args, callbackId); }
+        catch (error) { clearTimeout(timer); nativeRenderWaiters.delete(callbackId); reject(error); }
+      });
+    }
+    function settleNativeCallback(callbackId, error) {
+      const waiter = nativeRenderWaiters.get(callbackId);
+      if (!waiter) return;
+      nativeRenderWaiters.delete(callbackId);
+      clearTimeout(waiter.timer);
+      if (error) waiter.reject(new Error(String(error))); else waiter.resolve();
+    }
+    window.onNativeRenderStarted = settleNativeCallback;
+    window.onNativeFrameComplete = settleNativeCallback;
+    window.onNativeRenderFinished = settleNativeCallback;
+
+    async function seekTimelineVideos(projectTime) {
+      const waits = [];
+      for (const layer of state.layers) {
+        if (layer.type !== 'video') continue;
+        const item = state.mediaLibrary.find(media => media.id === layer.mediaId);
+        const video = item && item.el;
+        if (!video) continue;
+        const start = Number(layer.startTime) || 0;
+        const end = start + Math.max(0, Number(layer.duration) || 0);
+        if (!layer.visible || projectTime < start || projectTime >= end) { video.pause(); continue; }
+        video.pause();
+        const target = Math.max(0, Math.min(Number.isFinite(video.duration) ? video.duration : Number(layer.duration) || 0, projectTime - start));
+        if (Math.abs(video.currentTime - target) < 0.025 && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) continue;
+        waits.push(new Promise((resolve, reject) => {
+          let settled = false;
+          const done = error => { if (settled) return; settled = true; clearTimeout(timer); video.removeEventListener('seeked', onSeeked); video.removeEventListener('error', onError); if (error) reject(error); else resolve(); };
+          const onSeeked = () => done();
+          const onError = () => done(new Error('Gagal membaca frame video timeline.'));
+          const timer = setTimeout(() => done(new Error('Timeout mencari frame video timeline.')), 8000);
+          video.addEventListener('seeked', onSeeked, { once: true });
+          video.addEventListener('error', onError, { once: true });
+          try { video.currentTime = target; } catch (error) { done(error); }
+        }));
+      }
+      await Promise.all(waits);
+    }
+
+    async function sampleTimelineAudio(projectTime) {
+      const el = state.audioEl;
+      if (!el || !audioEngine.analyser) { audioEngine.offlineFreqData = null; return; }
+      const previousRate = el.playbackRate;
+      const previousGain = audioEngine.gain ? audioEngine.gain.gain.value : 1;
+      audioEngine.offlineFreqData = null;
+      try {
+        el.pause();
+        const maxTime = Number.isFinite(el.duration) ? Math.max(0, el.duration - 0.025) : projectTime;
+        const target = Math.max(0, Math.min(maxTime, projectTime));
+        if (Math.abs(el.currentTime - target) > 0.025) {
+          await new Promise((resolve, reject) => {
+            let settled = false;
+            const done = error => { if (settled) return; settled = true; clearTimeout(timer); el.removeEventListener('seeked', onSeeked); el.removeEventListener('error', onError); if (error) reject(error); else resolve(); };
+            const onSeeked = () => done();
+            const onError = () => done(new Error('Gagal mencari audio untuk analisis visualizer.'));
+            const timer = setTimeout(() => done(new Error('Timeout mencari audio visualizer.')), 4000);
+            el.addEventListener('seeked', onSeeked, { once: true });
+            el.addEventListener('error', onError, { once: true });
+            try { el.currentTime = target; } catch (error) { done(error); }
+          });
+        }
+        if (audioEngine.gain && audioEngine.ctx) audioEngine.gain.gain.setValueAtTime(0, audioEngine.ctx.currentTime);
+        el.playbackRate = 1;
+        await el.play();
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const liveSpectrum = audioEngine.getFreq();
+        audioEngine.offlineFreqData = liveSpectrum ? new Uint8Array(liveSpectrum) : null;
+      } catch (_) {
+        audioEngine.offlineFreqData = null;
+      } finally {
+        el.pause();
+        el.playbackRate = previousRate;
+        if (audioEngine.gain && audioEngine.ctx) audioEngine.gain.gain.setValueAtTime(previousGain, audioEngine.ctx.currentTime);
+      }
+    }
     async function startWebRender() {
       const status = document.getElementById('renderStatus');
       const bar = document.getElementById('renderBar');
@@ -1870,205 +1951,63 @@
       const post = document.getElementById('postRenderActions');
       post.classList.add('hidden');
       if (state.isRendering) { showToast('Ekspor sedang berjalan'); return; }
-      if (!window.MediaRecorder || !canvas.captureStream) {
-        status.textContent = 'Ekspor MP4 tidak didukung WebView ini. Tidak ada file dibuat.';
-        showToast('Perangkat tidak mendukung perekaman MP4.');
-        return;
-      }
-      const mimeCandidates = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4'];
-      const mimeType = mimeCandidates.find(type => MediaRecorder.isTypeSupported(type));
-      if (!mimeType) {
-        status.textContent = 'Encoder MP4 H.264/AAC tidak tersedia pada WebView perangkat ini. Tidak ada file dibuat.';
-        showToast('Codec MP4 H.264/AAC tidak didukung perangkat.');
-        return;
-      }
+      if (!window.Android || typeof window.Android.startNativeRender !== 'function' || typeof window.Android.submitNativeFrame !== 'function') { status.textContent = 'Encoder native Android tidak tersedia.'; return; }
       const duration = Math.max(1, Math.min(600, Number(state.duration) || 30));
-      const renderAspect = document.getElementById("renderAspect").value;
-      if (renderAspect && ASPECT_RATIOS[renderAspect]) { state.aspect = renderAspect; document.getElementById("aspectSelect").value = renderAspect; resizeCanvas(); }
-      const fps = Math.max(12, Math.min(60, parseInt(document.getElementById('renderFps').value, 10) || 30));
+      const aspect = document.getElementById('renderAspect').value;
+      if (aspect && ASPECT_RATIOS[aspect]) { state.aspect = aspect; document.getElementById('aspectSelect').value = aspect; resizeCanvas(); }
+      const codecCaps = window.nativeEncoderCapabilities && window.nativeEncoderCapabilities.selected;
+      const maxCodecFps = Math.max(1, Math.min(60, Number(codecCaps && codecCaps.maxFps) || 60));
+      const fps = Math.max(1, Math.min(maxCodecFps, parseInt(document.getElementById('renderFps').value, 10) || 30));
       const quality = document.getElementById('renderVideoQuality').value;
       const qualityBitrate = ({low:3,medium:5,high:8,ultra:16})[quality] || 8;
-      const bitrateMbps = Math.max(1, Math.min(20, parseFloat(document.getElementById('renderBitrateSlider').value) || qualityBitrate));
-      const previousCanvasSize = { width: canvas.width, height: canvas.height };
+      const requestedBitrate = Math.max(1, Math.min(20, parseFloat(document.getElementById('renderBitrateSlider').value) || qualityBitrate));
+      const maxCodecBitrate = Number(codecCaps && codecCaps.maxBitrate) > 0 ? Number(codecCaps.maxBitrate) / 1000000 : 20;
+      const bitrate = Math.max(1, Math.min(requestedBitrate, maxCodecBitrate));
+      const audioBitrateKbps = Math.max(64, Math.min(320, parseInt(document.getElementById('renderAudioQuality').value, 10) || 192));
+      const audioGain = Math.max(0, Math.min(1, parseFloat(document.getElementById('audioVolume').value) || 0));
+      const oldSize = { width: canvas.width, height: canvas.height };
+      const ratio = ASPECT_RATIOS[aspect] || (9 / 16);
+      const maxWidth = Math.max(2, Math.min(3840, Number(codecCaps && codecCaps.maxWidth) || 3840));
+      const maxHeight = Math.max(2, Math.min(2160, Number(codecCaps && codecCaps.maxHeight) || 2160));
+      const widthAlignment = Math.max(2, Number(codecCaps && codecCaps.widthAlignment) || 2);
+      const heightAlignment = Math.max(2, Number(codecCaps && codecCaps.heightAlignment) || 2);
       const requestedHeight = Math.max(480, Math.min(2160, Number(document.getElementById('renderResolution').value) || 1080));
-      const ratio = ASPECT_RATIOS[renderAspect] || (9 / 16);
-      canvas.width = Math.round(requestedHeight * ratio);
-      canvas.height = requestedHeight;
-      drawFrame(ctx, canvas.width, canvas.height, state.currentTime, true);
-      const restoreCanvasSize = () => {
-        canvas.width = previousCanvasSize.width;
-        canvas.height = previousCanvasSize.height;
-        drawFrame(ctx, canvas.width, canvas.height, state.currentTime, false);
-      };
-      status.textContent = 'Memeriksa kesiapan foto, video, dan audio...';
+      const alignDown = (value, alignment) => Math.max(alignment, Math.floor(value / alignment) * alignment);
+      const outHeight = alignDown(Math.min(requestedHeight, maxHeight, maxWidth / ratio), heightAlignment);
+      const width = alignDown(Math.min(maxWidth, Math.round(outHeight * ratio)), widthAlignment);
+      canvas.width = width; canvas.height = outHeight;
+      const restore = () => { canvas.width = oldSize.width; canvas.height = oldSize.height; drawFrame(ctx, canvas.width, canvas.height, state.currentTime, false); };
+      state.isRendering = true; state.renderCancelled = false; state.isPlaying = false; state.currentTime = 0;
       try {
+        status.textContent = 'Menyiapkan encoder AVC/AAC native dan media timeline...';
         await waitForRenderMediaReady(duration);
-      } catch (err) {
-        restoreCanvasSize();
-        status.textContent = 'Media belum siap untuk diekspor: ' + (err.message || err);
-        showToast('Periksa media pada timeline sebelum ekspor.');
-        return;
-      }
-      let canvasStream;
-      let manualFrameTrack = null;
-      try {
-        const manualStream = canvas.captureStream(0);
-        const candidateTrack = manualStream.getVideoTracks()[0];
-        if (candidateTrack && typeof candidateTrack.requestFrame === 'function') {
-          canvasStream = manualStream;
-          manualFrameTrack = candidateTrack;
-        } else {
-          manualStream.getTracks().forEach(track => track.stop());
-          canvasStream = canvas.captureStream(fps);
+        const title = (document.getElementById('renderFileName').value || 'fast-render-studio').replace(/[^a-z0-9_-]/gi, '_');
+        await waitForNativeCallback('startNativeRender', width, outHeight, fps, bitrate, audioBitrateKbps, audioGain, duration, state.activeAudioId || '', title, (codecCaps && codecCaps.name) || '');
+        const total = Math.ceil(duration * fps);
+        for (let i = 0; i < total; i++) {
+          if (state.renderCancelled) throw new Error('Ekspor dibatalkan.');
+          const t = i / fps;
+          await seekTimelineVideos(t);
+          await sampleTimelineAudio(t);
+          state.currentTime = t;
+          syncVideoLayers(t, false);
+          drawFrame(ctx, width, outHeight, t, true);
+          const data = canvas.toDataURL('image/jpeg', 0.92).split(',')[1];
+          await waitForNativeCallback('submitNativeFrame', data, Math.round(t * 1000000));
+          if (i % Math.max(1, Math.floor(fps / 2)) === 0 || i === total - 1) { const progress = Math.floor((i + 1) / total * 99); bar.style.width = progress + '%'; pct.textContent = progress + '%'; status.textContent = 'Render native: ' + (i + 1) + ' / ' + total + ' frame'; }
         }
-      } catch (captureError) {
-        try { canvasStream = canvas.captureStream(fps); }
-        catch (fallbackError) {
-          restoreCanvasSize();
-          status.textContent = 'Gagal menyiapkan jalur frame: ' + (fallbackError.message || fallbackError);
-          return;
-        }
-      }
-      let stream = canvasStream;
-      let recorder;
-      let chunks = [];
-      let audioStarted = false;
-      try {
-        audioEngine.ensure();
-        if (audioEngine.ctx && audioEngine.ctx.state === 'suspended') await audioEngine.ctx.resume();
-        if (audioEngine.recordDestination && (state.audioEl || audioEngine.micStream)) {
-          audioEngine.recordDestination.stream.getAudioTracks().forEach(track => canvasStream.addTrack(track));
-        }
-        recorder = new MediaRecorder(stream, {
-          mimeType,
-          videoBitsPerSecond: Math.round(bitrateMbps * 1000000),
-          audioBitsPerSecond: Number(document.getElementById('renderAudioQuality').value || 192) * 1000
-        });
-      } catch (err) {
-        canvasStream.getTracks().forEach(track => track.stop());
-        status.textContent = 'Gagal menyiapkan encoder MP4: ' + (err.message || err);
-        showToast('Encoder MP4 gagal disiapkan.');
-        return;
-      }
-      state.isRendering = true;
-      state.renderCancelled = false;
-      window.__activeRenderRecorder = recorder;
-      state.isPlaying = true;
-      state.currentTime = 0;
-      state.lastFrameTime = 0;
-      if (state.audioEl) {
-        try { state.audioEl.pause(); state.audioEl.currentTime = 0; await state.audioEl.play(); audioStarted = true; }
-        catch (err) {
-          state.isPlaying = false;
-          state.isRendering = false;
-          window.__renderFrameCapture = null;
-          syncVideoLayers(0, false);
-          canvasStream.getTracks().forEach(track => track.stop());
-          restoreCanvasSize();
-          status.textContent = 'Audio gagal dimulai: ' + (err.message || err);
-          return;
-        }
-      }
-      syncVideoLayers(0, true);
-      bar.style.width = '0%'; pct.textContent = '0%';
-      status.textContent = 'Merekam frame Canvas dan audio ke MP4...';
-      const startedAt = performance.now();
-      let stopTimer = null;
-      const finish = async () => {
-        if (stopTimer) clearInterval(stopTimer);
-        state.isPlaying = false;
-        state.isRendering = false;
-        window.__renderFrameCapture = null;
-        if (state.audioEl && audioStarted) state.audioEl.pause();
-        syncVideoLayers(state.currentTime, false);
-        canvasStream.getTracks().forEach(track => track.stop());
-        // Restore the editor preview dimensions after export, including cancellation.
-        restoreCanvasSize();
-        if (state.renderCancelled) { status.textContent = 'Ekspor dibatalkan.'; chunks = []; return; }
-        const blob = new Blob(chunks, { type: 'video/mp4' });
-        chunks = [];
-        if (!blob.size || blob.type !== 'video/mp4') {
-          status.textContent = 'Encoder tidak menghasilkan MP4 valid. Tidak ada file disimpan.';
-          showToast('Hasil encoder bukan MP4 valid.');
-          return;
-        }
-        if (blob.size > 90 * 1024 * 1024) {
-          status.textContent = 'Ukuran hasil melebihi batas transfer aman 90 MB. Turunkan bitrate atau durasi.';
-          showToast('File terlalu besar untuk dikirim ke Android.');
-          return;
-        }
-        status.textContent = 'Menyiapkan file MP4 untuk Galeri...';
-        try {
-          const dataUrl = await new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onerror = () => reject(new Error('Gagal membaca hasil MP4'));
-            reader.onload = () => resolve(String(reader.result || ''));
-            reader.readAsDataURL(blob);
-          });
-          const base64 = dataUrl.substring(dataUrl.indexOf(',') + 1);
-          const fileName = (document.getElementById('renderFileName').value || 'fast-render-studio').replace(/[^a-z0-9_-]/gi, '_');
-          if (window.Android && typeof window.Android.saveRenderedVideo === 'function') {
-            window.Android.saveRenderedVideo(base64, fileName);
-            status.textContent = 'MP4 dikirim ke Android untuk disimpan. Periksa folder Movies/FastRenderStudio.';
-            pct.textContent = '100%'; bar.style.width = '100%';
-          } else {
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = url; link.download = fileName + '.mp4'; link.click();
-            setTimeout(() => URL.revokeObjectURL(url), 30000);
-            status.textContent = 'Unduhan MP4 dimulai.';
-            pct.textContent = '100%'; bar.style.width = '100%';
-          }
-        } catch (err) {
-          status.textContent = 'Gagal menyimpan MP4: ' + (err.message || err);
-        }
-      };
-      recorder.ondataavailable = event => { if (event.data && event.data.size) chunks.push(event.data); };
-      recorder.onerror = event => {
-        state.isRendering = false;
-        state.isPlaying = false;
-        window.__renderFrameCapture = null;
-        if (state.audioEl && audioStarted) state.audioEl.pause();
-        window.__activeRenderRecorder = null;
-        canvasStream.getTracks().forEach(track => track.stop());
-        restoreCanvasSize();
-        status.textContent = 'Perekaman gagal: ' + (event.error?.message || 'kesalahan MediaRecorder');
-      };
-      recorder.onstop = () => {
-        window.__activeRenderRecorder = null;
-        finish();
-      };
-      try {
-        recorder.start(1000);
-        if (manualFrameTrack) {
-          window.__renderFrameCapture = { track: manualFrameTrack, frameIntervalMs: 1000 / fps, lastCaptureAt: 0 };
-          drawFrame(ctx, canvas.width, canvas.height, state.currentTime, true);
-          captureRenderFrame(performance.now());
-        }
-      } catch (err) {
-        window.__activeRenderRecorder = null;
-        window.__renderFrameCapture = null;
-        state.isRendering = false;
-        state.isPlaying = false;
-        if (state.audioEl && audioStarted) state.audioEl.pause();
-        syncVideoLayers(state.currentTime, false);
-        canvasStream.getTracks().forEach(track => track.stop());
-        restoreCanvasSize();
-        status.textContent = 'Gagal memulai perekaman: ' + (err.message || err);
-        showToast('Perekaman MP4 gagal dimulai.');
-        return;
-      }
-      stopTimer = setInterval(() => {
-        const elapsed = (performance.now() - startedAt) / 1000;
-        const progress = Math.min(99, Math.floor(elapsed / duration * 100));
-        bar.style.width = progress + '%'; pct.textContent = progress + '%';
-        if (elapsed >= duration) {
-          clearInterval(stopTimer); stopTimer = null;
-          if (recorder.state !== 'inactive') recorder.stop();
-        }
-      }, 250);
+        if (state.renderCancelled) throw new Error('Ekspor dibatalkan.');
+        status.textContent = 'Menggabungkan audio AAC dan video AVC ke MP4...';
+        await waitForNativeCallback('finishNativeRender');
+        bar.style.width = '100%'; pct.textContent = '100%';
+        status.textContent = 'Render native selesai. MP4 disimpan di Movies/FastRenderStudio.';
+        showToast('MP4 native berhasil disimpan ke Galeri.');
+      } catch (error) {
+        if (window.Android && typeof window.Android.cancelNativeRender === 'function') { try { window.Android.cancelNativeRender(); } catch (_) {} }
+        status.textContent = state.renderCancelled ? 'Ekspor dibatalkan.' : 'Render native gagal: ' + (error.message || error);
+        showToast(state.renderCancelled ? 'Ekspor dibatalkan.' : 'Render native gagal.');
+      } finally { state.isRendering = false; state.isPlaying = false; syncVideoLayers(state.currentTime, false); restore(); }
     }
-
     function loop(now) {
       if (state.isPlaying) {
         const dt = (now - (state.lastFrameTime || now)) / 1000;
@@ -2085,13 +2024,12 @@
         }
       }
       syncVideoLayers(state.currentTime, state.isPlaying);
-      const liveAudio = !!(audioEngine.micStream || (state.audioEl && !state.audioEl.paused && !state.audioEl.ended));
+      const liveAudio = !state.isRendering && !!(audioEngine.micStream || (state.audioEl && !state.audioEl.paused && !state.audioEl.ended));
       if (state.isPlaying || liveAudio) {
         document.getElementById('timeDisplay').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(Math.ceil(state.duration))}`;
         document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(Math.ceil(state.duration))}`;
         if (!isTimelineSeeking) document.getElementById('timelineScrubber').value = state.currentTime;
         drawFrame(ctx, canvas.width, canvas.height, state.currentTime, state.isRendering);
-        if (state.isRendering) captureRenderFrame(now);
       }
       requestAnimationFrame(loop);
     }

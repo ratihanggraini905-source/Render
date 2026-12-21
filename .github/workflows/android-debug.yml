@@ -9,18 +9,23 @@ on:
       - feature/frame-locked-render-preflight
       - feature/native-encoder-capability-preflight
       - feature/native-video-encoder-egl-stage1
+      - feature/native-timeline-audio-render-stage2
   pull_request:
     branches:
       - main
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
   build-debug:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -53,6 +58,21 @@ jobs:
 
       - name: Build debug APK
         run: gradle :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Run native render pipeline on Android emulator
+        timeout-minutes: 25
+        env:
+          ANDROID_I_WANT_MY_TCG: yes
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data -memory 2048 -cores 2
+          disable-animations: false
+          emulator-boot-timeout: 600
+          script: timeout 900s gradle :app:connectedDebugAndroidTest --no-daemon --stacktrace
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4

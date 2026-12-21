@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -32,6 +33,10 @@ import androidx.core.content.ContextCompat
 import androidx.webkit.WebViewAssetLoader
 import com.example.ui.theme.MyApplicationTheme
 import java.util.UUID
+import java.io.File
+import java.io.FileInputStream
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.ConcurrentHashMap
 
 class MainActivity : ComponentActivity() {
@@ -39,6 +44,11 @@ class MainActivity : ComponentActivity() {
     private var webViewRef: WebView? = null
     private var pendingPickType: String = "video"
     private val importedMediaUris = ConcurrentHashMap<String, Uri>()
+    private val nativeRenderExecutor = Executors.newSingleThreadExecutor()
+    private val nativeRenderCancelled = AtomicBoolean(false)
+    @Volatile private var nativeEncoder: NativeVideoEncoder? = null
+    @Volatile private var nativeRenderOutput: File? = null
+    @Volatile private var nativeRenderTitle: String = "fast-render-studio"
     private var pendingWebPermissionRequest: PermissionRequest? = null
 
     private val pickMediaLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -81,9 +91,6 @@ class MainActivity : ComponentActivity() {
                                 else -> pickMediaLauncher.launch(arrayOf("*/*"))
                             }
                         },
-                        onExportVideo = { data, name ->
-                            saveVideoToGallery(data, name)
-                        }
                     )
                 }
             }
@@ -157,8 +164,9 @@ class MainActivity : ComponentActivity() {
         return name
     }
 
-    private fun saveVideoToGallery(videoBytes: ByteArray, title: String) {
-        val filename = "$title.mp4"
+
+    private fun saveVideoFileToGallery(videoFile: File, title: String) {
+        val filename = "${title}.mp4"
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, filename)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
@@ -167,29 +175,40 @@ class MainActivity : ComponentActivity() {
                 put(MediaStore.Video.Media.IS_PENDING, 1)
             }
         }
-
         val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        } else {
-            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-        }
-
-        val itemUri = contentResolver.insert(collection, values)
-        itemUri?.let { uri ->
-            contentResolver.openOutputStream(uri)?.use { output ->
-                output.write(videoBytes)
-            }
+        } else MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        val itemUri = contentResolver.insert(collection, values) ?: error("Tidak dapat membuat file di Galeri")
+        try {
+            contentResolver.openOutputStream(itemUri)?.use { output ->
+                FileInputStream(videoFile).use { input -> input.copyTo(output, 1024 * 1024) }
+            } ?: error("Tidak dapat membuka penyimpanan Galeri")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                values.clear()
-                values.put(MediaStore.Video.Media.IS_PENDING, 0)
-                contentResolver.update(uri, values, null, null)
+                val ready = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
+                contentResolver.update(itemUri, ready, null, null)
             }
-            runOnUiThread {
-                Toast.makeText(this, "Video berhasil disimpan ke Galeri/Movies", Toast.LENGTH_LONG).show()
-                webViewRef?.evaluateJavascript("showToast('Video tersimpan di Galeri/Movies');", null)
-            }
+        } catch (error: Throwable) {
+            contentResolver.delete(itemUri, null, null)
+            throw error
         }
     }
+
+
+    override fun onDestroy() {
+        nativeRenderCancelled.set(true)
+        try {
+            nativeRenderExecutor.execute {
+                nativeEncoder?.close()
+                nativeEncoder = null
+                nativeRenderOutput?.delete()
+                nativeRenderOutput = null
+            }
+            nativeRenderExecutor.shutdown()
+        } catch (_: Exception) {
+        }
+        super.onDestroy()
+    }
+
 
     inner class AndroidBridge(private val context: Context) {
         @JavascriptInterface
@@ -233,33 +252,121 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
-        fun startNativeRender(duration: Float, fps: Int, bitrateMbps: Float) {
-            runOnUiThread {
-                webViewRef?.evaluateJavascript(
-                    "window.updateRenderProgress(0, 'Gunakan encoder MP4 MediaRecorder yang tersedia pada WebView perangkat.');",
-                    null
-                )
+        fun startNativeRender(
+            width: Int,
+            height: Int,
+            fps: Int,
+            bitrateMbps: Float,
+            audioBitrateKbps: Int,
+            audioGain: Float,
+            durationSeconds: Float,
+            audioId: String,
+            title: String,
+            codecName: String,
+            callbackId: String
+        ) {
+            nativeRenderCancelled.set(false)
+            nativeRenderExecutor.execute {
+                var audioTemp: File? = null
+                try {
+                    check(nativeEncoder == null) { "Render native sedang berjalan" }
+                    require(width in 2..3840 && height in 2..3840 && width % 2 == 0 && height % 2 == 0) {
+                        "Resolusi render tidak valid"
+                    }
+                    require(fps in 1..60) { "FPS tidak didukung" }
+                    val durationUs = (durationSeconds.coerceIn(0.1f, 600f) * 1_000_000L).toLong()
+                    val audioUri = audioId.takeIf { it.isNotBlank() }?.let {
+                        importedMediaUris[it] ?: error("Sumber audio timeline tidak ditemukan. Impor ulang audio.")
+                    }
+                    if (audioUri != null) {
+                        audioTemp = File(cacheDir, "native-audio-${System.nanoTime()}.m4a")
+                        NativeAudioTranscoder.transcode(this@MainActivity, audioUri, audioTemp, durationUs, audioBitrateKbps * 1000, audioGain)
+                    }
+                    check(!nativeRenderCancelled.get()) { "Ekspor dibatalkan" }
+                    val safeTitle = title.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80).ifBlank { "fast-render-studio" }
+                    nativeRenderTitle = safeTitle
+                    val output = File(cacheDir, "native-${safeTitle}-${System.nanoTime()}.mp4")
+                    val encoder = NativeVideoEncoder(
+                        output, width, height, fps,
+                        (bitrateMbps.coerceIn(0.25f, 100f) * 1_000_000f).toInt(),
+                        audioTemp, durationUs, codecName
+                    )
+                    encoder.start()
+                    nativeRenderOutput = output
+                    nativeEncoder = encoder
+                    notifyWeb("window.onNativeRenderStarted && window.onNativeRenderStarted(${org.json.JSONObject.quote(callbackId)}, null);")
+                } catch (error: Throwable) {
+                    audioTemp?.delete()
+                    nativeEncoder?.close()
+                    nativeEncoder = null
+                    notifyWeb("window.onNativeRenderStarted && window.onNativeRenderStarted(${org.json.JSONObject.quote(callbackId)}, ${org.json.JSONObject.quote(error.message ?: "Gagal memulai render native")});")
+                }
             }
         }
 
         @JavascriptInterface
-        fun saveRenderedVideo(base64Data: String, title: String) {
-            Thread {
+        fun submitNativeFrame(base64Data: String, presentationTimeUs: Long, callbackId: String) {
+            nativeRenderExecutor.execute {
+                var bitmap: android.graphics.Bitmap? = null
                 try {
-                    require(base64Data.length <= 125_000_000) { "File melebihi batas transfer 90 MB" }
-                    val bytes = android.util.Base64.decode(base64Data, android.util.Base64.DEFAULT)
-                    require(bytes.size >= 12) { "Data video kosong atau tidak valid" }
-                    val mp4Signature = bytes.copyOfRange(4, 8).toString(Charsets.US_ASCII)
-                    require(mp4Signature == "ftyp") { "Data yang diterima bukan kontainer MP4" }
-                    saveVideoToGallery(bytes, title.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80).ifBlank { "fast-render-studio" })
-                } catch (e: Exception) {
-                    runOnUiThread {
-                        Toast.makeText(this@MainActivity, "Gagal menyimpan MP4: ${e.message}", Toast.LENGTH_LONG).show()
-                        webViewRef?.evaluateJavascript("document.getElementById('renderStatus').textContent = 'Gagal menyimpan MP4: ' + ${org.json.JSONObject.quote(e.message ?: "unknown error")};", null)
-                    }
+                    check(!nativeRenderCancelled.get()) { "Ekspor dibatalkan" }
+                    val payload = base64Data.substringAfter(',', base64Data)
+                    require(payload.length <= 12_000_000) { "Ukuran frame terlalu besar" }
+                    val bytes = android.util.Base64.decode(payload, android.util.Base64.DEFAULT)
+                    bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        ?: error("Frame dari timeline tidak dapat dibaca")
+                    val encoder = nativeEncoder ?: error("Encoder native belum siap")
+                    encoder.renderFrame(bitmap, presentationTimeUs)
+                    notifyWeb("window.onNativeFrameComplete && window.onNativeFrameComplete(${org.json.JSONObject.quote(callbackId)}, null);")
+                } catch (error: Throwable) {
+                    nativeRenderCancelled.set(true)
+                    notifyWeb("window.onNativeFrameComplete && window.onNativeFrameComplete(${org.json.JSONObject.quote(callbackId)}, ${org.json.JSONObject.quote(error.message ?: "Frame gagal diproses")});")
+                } finally {
+                    bitmap?.recycle()
                 }
-            }.start()
+            }
         }
+
+        @JavascriptInterface
+        fun finishNativeRender(callbackId: String) {
+            nativeRenderExecutor.execute {
+                try {
+                    check(!nativeRenderCancelled.get()) { "Ekspor dibatalkan" }
+                    val encoder = nativeEncoder ?: error("Encoder native tidak aktif")
+                    encoder.finish()
+                    nativeEncoder = null
+                    val output = nativeRenderOutput ?: error("File hasil render tidak ditemukan")
+                    check(output.exists() && output.length() > 12L) { "MP4 hasil render kosong" }
+                    saveVideoFileToGallery(output, nativeRenderTitle)
+                    output.delete()
+                    nativeRenderOutput = null
+                    notifyWeb("window.onNativeRenderFinished && window.onNativeRenderFinished(${org.json.JSONObject.quote(callbackId)}, null);")
+                } catch (error: Throwable) {
+                    nativeEncoder?.close()
+                    nativeEncoder = null
+                    nativeRenderOutput?.delete()
+                    nativeRenderOutput = null
+                    notifyWeb("window.onNativeRenderFinished && window.onNativeRenderFinished(${org.json.JSONObject.quote(callbackId)}, ${org.json.JSONObject.quote(error.message ?: "Finalisasi MP4 gagal")});")
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun cancelNativeRender() {
+            nativeRenderCancelled.set(true)
+            nativeRenderExecutor.execute {
+                nativeEncoder?.close()
+                nativeEncoder = null
+                nativeRenderOutput?.delete()
+                nativeRenderOutput = null
+            }
+        }
+
+        private fun notifyWeb(script: String) {
+            webViewRef?.post { webViewRef?.evaluateJavascript(script, null) }
+        }
+
+
     }
 }
 
@@ -268,7 +375,6 @@ fun WebViewEditorScreen(
     modifier: Modifier = Modifier,
     onWebViewCreated: (WebView) -> Unit,
     onOpenPicker: (String) -> Unit,
-    onExportVideo: (ByteArray, String) -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val assetLoader = remember(context) {
