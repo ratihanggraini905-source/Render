@@ -14,7 +14,8 @@ import java.nio.ByteBuffer
  * Decoding/encoding runs off the UI thread and preserves source presentation timestamps.
  */
 object NativeAudioTranscoder {
-    fun transcode(context: Context, source: Uri, output: File, maxDurationUs: Long) {
+    fun transcode(context: Context, source: Uri, output: File, maxDurationUs: Long, bitrate: Int = 192_000, gain: Float = 1f) {
+        require(gain.isFinite() && gain in 0f..2f) { "Volume audio tidak valid" }
         require(maxDurationUs > 0L) { "Durasi audio tidak valid" }
         output.parentFile?.let { if (!it.exists()) check(it.mkdirs()) }
         val extractor = MediaExtractor()
@@ -38,7 +39,7 @@ object NativeAudioTranscoder {
 
             val outputFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, channels).apply {
                 setInteger(MediaFormat.KEY_AAC_PROFILE, android.media.MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-                setInteger(MediaFormat.KEY_BIT_RATE, 192_000)
+                setInteger(MediaFormat.KEY_BIT_RATE, bitrate.coerceIn(64_000, 320_000))
                 setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, maxInput)
             }
             decoder = MediaCodec.createDecoderByType(inputMime).also {
@@ -129,10 +130,18 @@ object NativeAudioTranscoder {
                                     chunkSize -= chunkSize % bytesPerFrame
                                     check(chunkSize > 0) { "Buffer input AAC terlalu kecil untuk satu sampel PCM" }
                                     val frameOffsetUs = (consumedBytes.toLong() * 1_000_000L) / (sampleRate.toLong() * bytesPerFrame)
-                                    val chunk = pcm.slice()
-                                    chunk.limit(chunkSize)
-                                    target.put(chunk)
-                                    pcm.position(pcm.position() + chunkSize)
+                                    val chunkBytes = ByteArray(chunkSize)
+                                    pcm.get(chunkBytes)
+                                    if (gain != 1f) {
+                                        val samples = ByteBuffer.wrap(chunkBytes).order(ByteOrder.LITTLE_ENDIAN)
+                                        while (samples.remaining() >= 2) {
+                                            val samplePosition = samples.position()
+                                            val sample = samples.short.toInt()
+                                            val adjusted = (sample * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                                            samples.putShort(samplePosition, adjusted.toShort())
+                                        }
+                                    }
+                                    target.put(chunkBytes)
                                     encoder!!.queueInputBuffer(encoderInput, 0, chunkSize, decodeInfo.presentationTimeUs + frameOffsetUs, 0)
                                     consumedBytes += chunkSize
                                 }
