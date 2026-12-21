@@ -29,6 +29,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.webkit.WebViewAssetLoader
 import com.example.ui.theme.MyApplicationTheme
 import java.util.UUID
 
@@ -207,6 +208,11 @@ fun WebViewEditorScreen(
     onExportVideo: (ByteArray, String) -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val assetLoader = remember(context) {
+        WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
+            .build()
+    }
     AndroidView(
         modifier = modifier.fillMaxSize(),
         factory = { ctx ->
@@ -220,7 +226,16 @@ fun WebViewEditorScreen(
                     setSupportZoom(false)
                     cacheMode = WebSettings.LOAD_DEFAULT
                 }
-                webViewClient = WebViewClient()
+                webViewClient = object : WebViewClient() {
+                    override fun shouldInterceptRequest(
+                        view: WebView?,
+                        request: android.webkit.WebResourceRequest?
+                    ): android.webkit.WebResourceResponse? {
+                        val uri = request?.url ?: return super.shouldInterceptRequest(view, request)
+                        return assetLoader.shouldInterceptRequest(uri)
+                            ?: super.shouldInterceptRequest(view, request)
+                    }
+                }
                 webChromeClient = object : WebChromeClient() {
                     override fun onPermissionRequest(request: PermissionRequest) {
                         val wantsAudio = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
@@ -240,7 +255,7 @@ fun WebViewEditorScreen(
                     }
                 }
                 addJavascriptInterface((ctx as MainActivity).AndroidBridge(ctx), "Android")
-                loadUrl("file:///android_asset/index.html")
+                loadUrl("https://appassets.androidplatform.net/assets/index.html")
                 onWebViewCreated(this)
             }
         }
