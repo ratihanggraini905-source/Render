@@ -39,6 +39,12 @@ class NativeVideoEncoder(
     private var eglSurface: android.opengl.EGLSurface = EGL14.EGL_NO_SURFACE
     private var program = 0
     private var textureId = 0
+    private var textureInitialized = false
+    private var positionHandle = -1
+    private var textureHandle = -1
+    private var samplerHandle = -1
+    private var positionBuffer: FloatBuffer? = null
+    private var textureBuffer: FloatBuffer? = null
     private var trackIndex = -1
     private var audioTrackIndex = -1
     private var audioExtractor: MediaExtractor? = null
@@ -89,6 +95,11 @@ class NativeVideoEncoder(
             }
             createEglInputSurface(inputSurface ?: error("Input Surface encoder tidak tersedia"))
             program = createProgram(VERTEX_SHADER, FRAGMENT_SHADER)
+            positionHandle = GLES20.glGetAttribLocation(program, "aPosition")
+            textureHandle = GLES20.glGetAttribLocation(program, "aTextureCoord")
+            samplerHandle = GLES20.glGetUniformLocation(program, "uTexture")
+            positionBuffer = floatBuffer(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
+            textureBuffer = floatBuffer(floatArrayOf(0f, 1f, 1f, 1f, 0f, 0f, 1f, 0f))
             textureId = createTexture()
             started = true
         } catch (error: Throwable) {
@@ -113,17 +124,22 @@ class NativeVideoEncoder(
         GLES20.glUseProgram(program)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
-        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+        if (!textureInitialized) {
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+            textureInitialized = true
+        } else {
+            GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, bitmap, GLUtils.getInternalFormat(bitmap), GLUtils.getType(bitmap))
+        }
 
-        val position = floatBuffer(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
-        val texture = floatBuffer(floatArrayOf(0f, 1f, 1f, 1f, 0f, 0f, 1f, 0f))
-        val positionHandle = GLES20.glGetAttribLocation(program, "aPosition")
-        val textureHandle = GLES20.glGetAttribLocation(program, "aTextureCoord")
+        val position = positionBuffer ?: error("Vertex buffer EGL tidak tersedia")
+        val texture = textureBuffer ?: error("Texture buffer EGL tidak tersedia")
+        position.position(0)
+        texture.position(0)
         GLES20.glEnableVertexAttribArray(positionHandle)
         GLES20.glVertexAttribPointer(positionHandle, 2, GLES20.GL_FLOAT, false, 0, position)
         GLES20.glEnableVertexAttribArray(textureHandle)
         GLES20.glVertexAttribPointer(textureHandle, 2, GLES20.GL_FLOAT, false, 0, texture)
-        GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uTexture"), 0)
+        GLES20.glUniform1i(samplerHandle, 0)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         check(EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, presentationTimeUs * 1_000L)) {
             "Gagal menetapkan timestamp frame EGL"
@@ -294,6 +310,12 @@ class NativeVideoEncoder(
             EGL14.eglTerminate(eglDisplay)
         }
         textureId = 0
+        textureInitialized = false
+        positionHandle = -1
+        textureHandle = -1
+        samplerHandle = -1
+        positionBuffer = null
+        textureBuffer = null
         program = 0
         try { codec?.stop() } catch (_: Exception) {}
         codec?.release()
