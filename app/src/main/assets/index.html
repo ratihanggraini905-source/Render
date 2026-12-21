@@ -713,6 +713,7 @@
       '3:4': 3 / 4
     };
 
+    let isTimelineSeeking = false;
     const state = {
       aspect: '9:16',
       isPlaying: false,
@@ -945,9 +946,14 @@
             if (state.activeAudioId === item.id) {
               state.duration = item.duration;
               state.currentTime = 0;
-              document.getElementById('timelineScrubber').max = state.duration;
+              const scrubber = document.getElementById('timelineScrubber');
+              scrubber.min = 0;
+              scrubber.max = String(item.el.duration);
+              scrubber.step = '0.01';
+              scrubber.value = '0';
               document.getElementById('durationInput').value = state.duration;
               document.getElementById('timelinePosText').textContent = `00:00 / ${fmtTime(state.duration)}`;
+              document.getElementById('timeDisplay').textContent = `00:00 / ${fmtTime(state.duration)}`;
             }
           }
         };
@@ -1368,9 +1374,14 @@
         if (isFinite(item.duration) && item.duration > 0) {
           state.duration = Math.ceil(item.duration);
           state.currentTime = 0;
-          document.getElementById('timelineScrubber').max = state.duration;
+          const scrubber = document.getElementById('timelineScrubber');
+          scrubber.min = 0;
+          scrubber.max = String(Number.isFinite(state.audioEl.duration) && state.audioEl.duration > 0 ? state.audioEl.duration : state.duration);
+          scrubber.step = '0.01';
+          scrubber.value = '0';
           document.getElementById('durationInput').value = state.duration;
           document.getElementById('timelinePosText').textContent = `00:00 / ${fmtTime(state.duration)}`;
+          document.getElementById('timeDisplay').textContent = `00:00 / ${fmtTime(state.duration)}`;
         }
         showToast(`Audio aktif: ${item.name}`);
         return;
@@ -1642,14 +1653,26 @@
         showToast('Teks ditambahkan');
       });
 
-      document.getElementById('timelineScrubber').addEventListener('input', (e) => {
-        state.currentTime = parseFloat(e.target.value) || 0;
-        if (state.audioEl && Number.isFinite(state.audioEl.duration)) state.audioEl.currentTime = Math.min(state.currentTime, Math.max(0, state.audioEl.duration - 0.05));
+      const timelineScrubber = document.getElementById('timelineScrubber');
+      timelineScrubber.addEventListener('pointerdown', () => { isTimelineSeeking = true; });
+      const finishTimelineSeek = () => {
+        isTimelineSeeking = false;
+        if (state.audioEl && !state.audioEl.paused) state.lastFrameTime = performance.now();
+      };
+      timelineScrubber.addEventListener('pointerup', finishTimelineSeek);
+      timelineScrubber.addEventListener('pointercancel', finishTimelineSeek);
+      timelineScrubber.addEventListener('change', finishTimelineSeek);
+      timelineScrubber.addEventListener('input', (e) => {
+        isTimelineSeeking = true;
+        const requestedTime = Math.max(0, Number(e.target.value) || 0);
+        const audioDuration = state.audioEl && Number.isFinite(state.audioEl.duration) ? state.audioEl.duration : 0;
+        state.currentTime = audioDuration > 0 ? Math.min(requestedTime, audioDuration) : Math.min(requestedTime, state.duration);
+        if (state.audioEl && audioDuration > 0) state.audioEl.currentTime = Math.min(state.currentTime, Math.max(0, audioDuration - 0.01));
         state.mediaLibrary.filter(item => item.type === 'video' && item.el).forEach(item => {
-          if (Number.isFinite(item.el.duration)) item.el.currentTime = Math.min(state.currentTime, Math.max(0, item.el.duration - 0.05));
+          if (Number.isFinite(item.el.duration) && item.el.duration > 0) item.el.currentTime = Math.min(state.currentTime, Math.max(0, item.el.duration - 0.01));
         });
         document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(state.duration)}`;
-        document.getElementById('timeDisplay').textContent = fmtTime(state.currentTime);
+        document.getElementById('timeDisplay').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(state.duration)}`;
         drawFrame();
       });
 
@@ -1874,9 +1897,9 @@
       }
       const liveAudio = !!(audioEngine.micStream || (state.audioEl && !state.audioEl.paused && !state.audioEl.ended));
       if (state.isPlaying || liveAudio) {
-        document.getElementById('timeDisplay').textContent = fmtTime(state.currentTime);
+        document.getElementById('timeDisplay').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(state.duration)}`;
         document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(state.duration)}`;
-        document.getElementById('timelineScrubber').value = state.currentTime;
+        if (!isTimelineSeeking) document.getElementById('timelineScrubber').value = state.currentTime;
         drawFrame(ctx, canvas.width, canvas.height, state.currentTime, false);
       }
       requestAnimationFrame(loop);
