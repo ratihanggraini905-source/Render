@@ -22,7 +22,7 @@ import kotlin.math.sin
 
 @RunWith(AndroidJUnit4::class)
 class NativeRenderPipelineInstrumentedTest {
-    @Test
+    @Test(timeout = 120_000)
     fun nativeTimelineVideoAndTranscodedAudioProducePlayableMp4Tracks() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val sourceAudio = File(context.cacheDir, "pipeline-source.m4a")
