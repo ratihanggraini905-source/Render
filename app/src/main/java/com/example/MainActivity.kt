@@ -91,9 +91,6 @@ class MainActivity : ComponentActivity() {
                                 else -> pickMediaLauncher.launch(arrayOf("*/*"))
                             }
                         },
-                        onExportVideo = { data, name ->
-                            saveVideoToGallery(data, name)
-                        }
                     )
                 }
             }
@@ -196,39 +193,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun saveVideoToGallery(videoBytes: ByteArray, title: String) {
-        val filename = "$title.mp4"
-        val values = ContentValues().apply {
-            put(MediaStore.Video.Media.DISPLAY_NAME, filename)
-            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/FastRenderStudio")
-                put(MediaStore.Video.Media.IS_PENDING, 1)
-            }
-        }
-
-        val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        } else {
-            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-        }
-
-        val itemUri = contentResolver.insert(collection, values)
-        itemUri?.let { uri ->
-            contentResolver.openOutputStream(uri)?.use { output ->
-                output.write(videoBytes)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                values.clear()
-                values.put(MediaStore.Video.Media.IS_PENDING, 0)
-                contentResolver.update(uri, values, null, null)
-            }
-            runOnUiThread {
-                Toast.makeText(this, "Video berhasil disimpan ke Galeri/Movies", Toast.LENGTH_LONG).show()
-                webViewRef?.evaluateJavascript("showToast('Video tersimpan di Galeri/Movies');", null)
-            }
-        }
-    }
 
     inner class AndroidBridge(private val context: Context) {
         @JavascriptInterface
@@ -386,24 +350,7 @@ class MainActivity : ComponentActivity() {
             webViewRef?.post { webViewRef?.evaluateJavascript(script, null) }
         }
 
-        @JavascriptInterface
-        fun saveRenderedVideo(base64Data: String, title: String) {
-            Thread {
-                try {
-                    require(base64Data.length <= 125_000_000) { "File melebihi batas transfer 90 MB" }
-                    val bytes = android.util.Base64.decode(base64Data, android.util.Base64.DEFAULT)
-                    require(bytes.size >= 12) { "Data video kosong atau tidak valid" }
-                    val mp4Signature = bytes.copyOfRange(4, 8).toString(Charsets.US_ASCII)
-                    require(mp4Signature == "ftyp") { "Data yang diterima bukan kontainer MP4" }
-                    saveVideoToGallery(bytes, title.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80).ifBlank { "fast-render-studio" })
-                } catch (e: Exception) {
-                    runOnUiThread {
-                        Toast.makeText(this@MainActivity, "Gagal menyimpan MP4: ${e.message}", Toast.LENGTH_LONG).show()
-                        webViewRef?.evaluateJavascript("document.getElementById('renderStatus').textContent = 'Gagal menyimpan MP4: ' + ${org.json.JSONObject.quote(e.message ?: "unknown error")};", null)
-                    }
-                }
-            }.start()
-        }
+
     }
 }
 
@@ -412,7 +359,6 @@ fun WebViewEditorScreen(
     modifier: Modifier = Modifier,
     onWebViewCreated: (WebView) -> Unit,
     onOpenPicker: (String) -> Unit,
-    onExportVideo: (ByteArray, String) -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val assetLoader = remember(context) {
