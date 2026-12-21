@@ -454,10 +454,10 @@
       <div class="dark-card rounded-xl p-2.5 space-y-2 text-[10px]">
         <div class="flex items-center justify-between"><span class="font-semibold text-white">Overlay Visualizer • 4 Elemen</span><button id="btnClearVizOverlay" type="button" class="dark-btn px-2 py-1 rounded-lg text-[9px] text-[#fbe89e]">Nonaktif</button></div>
         <div class="grid grid-cols-2 gap-2">
-          <button type="button" class="viz-overlay-pick dark-btn rounded-lg p-1.5 text-left border border-transparent" data-overlay="1"><span class="block h-8 rounded bg-gradient-to-r from-cyan-400 via-fuchsia-500 to-purple-500 opacity-90 mb-1"></span><span class="font-semibold">01 • Neon Wave</span></button>
-          <button type="button" class="viz-overlay-pick dark-btn rounded-lg p-1.5 text-left border border-transparent" data-overlay="2"><span class="block h-8 rounded bg-gradient-to-r from-fuchsia-600 via-yellow-400 to-blue-600 opacity-90 mb-1"></span><span class="font-semibold">02 • LED Blocks</span></button>
-          <button type="button" class="viz-overlay-pick dark-btn rounded-lg p-1.5 text-left border border-transparent" data-overlay="3"><span class="block h-8 rounded bg-gradient-to-r from-red-500 via-green-400 to-blue-500 opacity-90 mb-1"></span><span class="font-semibold">03 • RGB Columns</span></button>
-          <button type="button" class="viz-overlay-pick dark-btn rounded-lg p-1.5 text-left border border-transparent" data-overlay="4"><span class="block h-8 rounded bg-gradient-to-r from-blue-500 via-green-400 to-orange-400 opacity-90 mb-1"></span><span class="font-semibold">04 • Radial Ring</span></button>
+          <button type="button" class="viz-overlay-pick dark-btn rounded-lg p-1.5 text-left border border-transparent" data-overlay="1"><span class="block h-10 rounded mb-1 overflow-hidden" style="background:radial-gradient(ellipse at center,#050505 0 17%,transparent 18%),repeating-conic-gradient(from 0deg,#08d9bd 0deg 1deg,#080808 1.4deg 2.4deg,#8b00ff 2.8deg 3.2deg,#080808 3.6deg 4.4deg);"></span><span class="font-semibold">01 • Radial Rainbow</span></button>
+          <button type="button" class="viz-overlay-pick dark-btn rounded-lg p-1.5 text-left border border-transparent" data-overlay="2"><span class="block h-10 rounded mb-1" style="background:repeating-linear-gradient(90deg,transparent 0 7px,#ff00d9 7px 15px,transparent 15px 19px),linear-gradient(0deg,#111 0 35%,#f0d900 36%,#ff5a00 60%,#00e83a 100%);"></span><span class="font-semibold">02 • LED Blocks</span></button>
+          <button type="button" class="viz-overlay-pick dark-btn rounded-lg p-1.5 text-left border border-transparent" data-overlay="3"><span class="block h-10 rounded mb-1" style="background:repeating-linear-gradient(90deg,transparent 0 4px,#00e7ff 4px 8px,transparent 8px 11px),linear-gradient(90deg,#ff3b00,#ffea00,#00ee55,#00dfff,#8a39ff);"></span><span class="font-semibold">03 • RGB Spectrum</span></button>
+          <button type="button" class="viz-overlay-pick dark-btn rounded-lg p-1.5 text-left border border-transparent" data-overlay="4"><span class="block h-10 rounded mb-1" style="background:radial-gradient(ellipse at 50% 90%,#f0aaff 0 12%,#a72aff 35%,transparent 72%),linear-gradient(#08031b,#02020a);"></span><span class="font-semibold">04 • Purple Pixel</span></button>
         </div>
         <div class="text-[9px] text-muted-gold">Pilih satu elemen untuk ditumpuk di atas visualizer utama. Posisi dan skala mengikuti kontrol visualizer.</div>
       </div>
@@ -1110,22 +1110,87 @@
     function drawVisualizerOverlay(targetCtx, cw, ch) {
       const mode = Number(state.viz.overlayMode) || 0;
       if (!mode) return;
-      const freq = audioEngine.getFreq(), bins = 72, now = Date.now() * 0.001;
-      const energy = i => { const v = freq && freq.length ? (freq[Math.floor(i / bins * freq.length)] || 0) / 255 : 0.22 + (Math.sin(now * 2 + i * .19) + 1) * .13; return Math.max(.08, Math.min(1, v * (state.viz.sens || 1))); };
-      const w = cw * .9 * (state.viz.scale || 1), h = ch * .42 * (state.viz.scale || 1), baseY = ch * ((state.viz.y ?? 55) / 100);
-      targetCtx.save(); targetCtx.translate(cw * .5, baseY); targetCtx.rotate((state.viz.rotation || 0) * Math.PI / 180); targetCtx.globalCompositeOperation = 'screen';
+      const freq = audioEngine.getFreq(), bins = 96, now = Date.now() * 0.001;
+      const energy = i => {
+        const v = freq && freq.length ? (freq[Math.floor(i / bins * freq.length)] || 0) / 255 : .12 + (Math.sin(now * 2.2 + i * .31) + 1) * .18;
+        return Math.max(.035, Math.min(1, v * (state.viz.sens || 1)));
+      };
+      const w = cw * .9 * (state.viz.scale || 1), h = ch * .43 * (state.viz.scale || 1);
+      const baseY = ch * ((state.viz.y ?? 55) / 100);
+      targetCtx.save();
+      targetCtx.translate(cw * .5, baseY);
+      targetCtx.rotate((state.viz.rotation || 0) * Math.PI / 180);
+      targetCtx.globalCompositeOperation = 'screen';
+      targetCtx.lineCap = 'round';
+
       if (mode === 1) {
-        const bar = w / bins;
-        for (let i=0;i<bins;i++) { const e=energy(i), bh=h*(.12+e*.88), x=-w/2+i*bar, hue=i<bins*.2?185:286; const g=targetCtx.createLinearGradient(0,-bh,0,0); g.addColorStop(0,'hsla('+hue+',100%,78%,.95)'); g.addColorStop(1,'hsla('+hue+',100%,55%,.8)'); targetCtx.shadowColor='hsl('+hue+',100%,65%)'; targetCtx.shadowBlur=10; targetCtx.fillStyle=g; targetCtx.fillRect(x,-bh,Math.max(1,bar*.72),bh); targetCtx.globalAlpha=.2; targetCtx.fillRect(x,4,Math.max(1,bar*.72),bh*.55); targetCtx.globalAlpha=1; }
+        // Radial rainbow spectrum: audio-reactive elliptical rays around a clear centre.
+        const rx = w * .47, ry = h * .72, innerX = rx * .34, innerY = ry * .34;
+        for (let i = 0; i < bins; i++) {
+          const a = i / bins * Math.PI * 2 - Math.PI / 2, e = energy(i);
+          const spike = .12 + e * .82, ox = Math.cos(a), oy = Math.sin(a);
+          const x1 = ox * innerX, y1 = oy * innerY, x2 = ox * rx * spike, y2 = oy * ry * spike;
+          const hue = (i / bins * 360 + 8) % 360;
+          targetCtx.beginPath(); targetCtx.moveTo(x1, y1); targetCtx.lineTo(x2, y2);
+          targetCtx.strokeStyle = 'hsla(' + hue + ',100%,56%,.96)';
+          targetCtx.lineWidth = Math.max(1, w * .0017);
+          targetCtx.shadowColor = targetCtx.strokeStyle; targetCtx.shadowBlur = 5 + e * 9; targetCtx.stroke();
+          if (e > .56) {
+            targetCtx.beginPath(); targetCtx.moveTo(ox * innerX * 1.05, oy * innerY * 1.05);
+            targetCtx.lineTo(ox * rx * (spike + .12), oy * ry * (spike + .12));
+            targetCtx.lineWidth = Math.max(1, w * .003); targetCtx.stroke();
+          }
+        }
       } else if (mode === 2) {
-        const cols=34, rows=14, cell=w/cols, gap=Math.max(2,cell*.12);
-        for(let i=0;i<cols;i++){const active=Math.max(1,Math.round(energy(Math.floor(i/cols*bins))*rows));for(let j=0;j<active;j++){const hue=(i/cols*300+now*12)%360,x=-w/2+i*cell,y=-j*(h/rows);targetCtx.fillStyle='hsl('+hue+',100%,55%)';targetCtx.shadowColor=targetCtx.fillStyle;targetCtx.shadowBlur=7;targetCtx.fillRect(x,y-gap,cell-gap,Math.max(3,h/rows-gap));targetCtx.globalAlpha=.18;targetCtx.fillRect(x,-y+3,cell-gap,Math.max(2,h/rows-gap)*.7);targetCtx.globalAlpha=1;}}
+        // Segmented LED blocks with dim mirrored reflection.
+        const cols = 42, rows = 13, cell = w / cols, gap = Math.max(1.5, cell * .13), unit = h / rows;
+        for (let i = 0; i < cols; i++) {
+          const active = Math.max(1, Math.round(energy(Math.floor(i / cols * bins)) * rows));
+          const hue = (i / cols * 315 + 275) % 360, x = -w / 2 + i * cell;
+          for (let j = 0; j < active; j++) {
+            const y = -(j + 1) * unit;
+            targetCtx.fillStyle = 'hsl(' + hue + ',100%,' + (48 + j / rows * 18) + '%)';
+            targetCtx.shadowColor = targetCtx.fillStyle; targetCtx.shadowBlur = 5;
+            targetCtx.fillRect(x, y + gap * .5, cell - gap, unit - gap);
+            targetCtx.globalAlpha = .22;
+            targetCtx.fillRect(x, -y + 2, cell - gap, (unit - gap) * .72);
+            targetCtx.globalAlpha = 1;
+          }
+        }
       } else if (mode === 3) {
-        const col=w/bins;
-        for(let i=0;i<bins;i++){const e=energy(i),bh=h*(.08+e*.92),x=-w/2+i*col,hue=(i/bins*360+now*18)%360,g=targetCtx.createLinearGradient(0,-bh,0,0);g.addColorStop(0,'hsla('+hue+',100%,72%,.95)');g.addColorStop(1,'hsla('+hue+',100%,48%,.9)');targetCtx.fillStyle=g;targetCtx.shadowColor='hsl('+hue+',100%,55%)';targetCtx.shadowBlur=5;targetCtx.fillRect(x,-bh,Math.max(1,col*.55),bh);targetCtx.globalAlpha=.2;targetCtx.fillRect(x,3,Math.max(1,col*.55),bh*.6);targetCtx.globalAlpha=1;}
+        // Continuous RGB columns and soft reflected bars.
+        const col = w / bins;
+        for (let i = 0; i < bins; i++) {
+          const e = energy(i), bh = h * (.08 + e * .92), x = -w / 2 + i * col;
+          const hue = (i / bins * 360 + 5) % 360;
+          const grad = targetCtx.createLinearGradient(0, -bh, 0, 0);
+          grad.addColorStop(0, 'hsla(' + hue + ',100%,72%,.98)');
+          grad.addColorStop(1, 'hsla(' + hue + ',100%,43%,.9)');
+          targetCtx.fillStyle = grad; targetCtx.shadowColor = 'hsl(' + hue + ',100%,58%)'; targetCtx.shadowBlur = 7;
+          targetCtx.fillRect(x, -bh, Math.max(1, col * .7), bh);
+          targetCtx.globalAlpha = .25;
+          targetCtx.save(); targetCtx.translate(0, 5); targetCtx.scale(1, -1);
+          targetCtx.fillRect(x, -bh, Math.max(1, col * .7), bh * .8);
+          targetCtx.restore(); targetCtx.globalAlpha = 1;
+        }
       } else if (mode === 4) {
-        const rx=Math.min(w*.42,h*.9), ry=rx*.48;
-        for(let i=0;i<bins;i++){const a=i/bins*Math.PI*2,e=energy(i),outer=rx*(.7+e*.45),x1=Math.cos(a)*rx*.62,y1=Math.sin(a)*ry*.62,x2=Math.cos(a)*outer,y2=Math.sin(a)*outer*.48,hue=(i/bins*360+now*12)%360;targetCtx.beginPath();targetCtx.moveTo(x1,y1);targetCtx.lineTo(x2,y2);targetCtx.strokeStyle='hsl('+hue+',100%,58%)';targetCtx.lineWidth=Math.max(1.5,w*.0025);targetCtx.shadowColor=targetCtx.strokeStyle;targetCtx.shadowBlur=8;targetCtx.stroke();}
+        // Purple pixel mountain spectrum with mirrored pixel reflection.
+        const cols = 104, rows = 22, cell = w / cols, unit = h / rows, mid = (cols - 1) / 2;
+        for (let i = 0; i < cols; i++) {
+          const e = energy(Math.floor(i / cols * bins));
+          const envelope = .18 + .82 * Math.pow(Math.max(0, 1 - Math.abs(i - mid) / (cols * .53)), .72);
+          const active = Math.max(1, Math.round(rows * e * envelope));
+          const hue = 275 + (i / cols) * 35, x = -w / 2 + i * cell;
+          for (let j = 0; j < active; j++) {
+            const y = -(j + 1) * unit;
+            targetCtx.fillStyle = 'hsla(' + hue + ',100%,' + (57 + j / rows * 20) + '%,.94)';
+            targetCtx.shadowColor = '#c94cff'; targetCtx.shadowBlur = j > active - 2 ? 8 : 2;
+            targetCtx.fillRect(x, y, Math.max(1, cell * .72), Math.max(1.2, unit * .7));
+            targetCtx.globalAlpha = .2;
+            targetCtx.fillRect(x, -y + 2, Math.max(1, cell * .72), Math.max(1.2, unit * .55));
+            targetCtx.globalAlpha = 1;
+          }
+        }
       }
       targetCtx.restore();
     }
