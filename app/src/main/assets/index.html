@@ -451,6 +451,17 @@
         </div>
       </div>
 
+      <div class="dark-card rounded-xl p-2.5 space-y-2 text-[10px]">
+        <div class="flex items-center justify-between"><span class="font-semibold text-white">Overlay Visualizer • 4 Elemen</span><button id="btnClearVizOverlay" type="button" class="dark-btn px-2 py-1 rounded-lg text-[9px] text-[#fbe89e]">Nonaktif</button></div>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" class="viz-overlay-pick dark-btn rounded-lg p-1.5 text-left border border-transparent" data-overlay="1"><span class="block h-8 rounded bg-gradient-to-r from-cyan-400 via-fuchsia-500 to-purple-500 opacity-90 mb-1"></span><span class="font-semibold">01 • Neon Wave</span></button>
+          <button type="button" class="viz-overlay-pick dark-btn rounded-lg p-1.5 text-left border border-transparent" data-overlay="2"><span class="block h-8 rounded bg-gradient-to-r from-fuchsia-600 via-yellow-400 to-blue-600 opacity-90 mb-1"></span><span class="font-semibold">02 • LED Blocks</span></button>
+          <button type="button" class="viz-overlay-pick dark-btn rounded-lg p-1.5 text-left border border-transparent" data-overlay="3"><span class="block h-8 rounded bg-gradient-to-r from-red-500 via-green-400 to-blue-500 opacity-90 mb-1"></span><span class="font-semibold">03 • RGB Columns</span></button>
+          <button type="button" class="viz-overlay-pick dark-btn rounded-lg p-1.5 text-left border border-transparent" data-overlay="4"><span class="block h-8 rounded bg-gradient-to-r from-blue-500 via-green-400 to-orange-400 opacity-90 mb-1"></span><span class="font-semibold">04 • Radial Ring</span></button>
+        </div>
+        <div class="text-[9px] text-muted-gold">Pilih satu elemen untuk ditumpuk di atas visualizer utama. Posisi dan skala mengikuti kontrol visualizer.</div>
+      </div>
+
       <div class="dark-card rounded-xl p-2.5 space-y-1.5">
         <div class="text-[10px] font-semibold text-white">40 Pilihan RGB Visualizer</div>
         <div id="presetGrid" class="grid grid-cols-5 gap-1.5"></div>
@@ -704,6 +715,7 @@
         selected: false,
         preset: 0,
         mode: 'bars',
+        overlayMode: 0,
         colorMode: 'rgb',
         customColor: '#00ffcc',
         animate: true,
@@ -1095,6 +1107,28 @@
       targetCtx.restore();
     }
 
+    function drawVisualizerOverlay(targetCtx, cw, ch) {
+      const mode = Number(state.viz.overlayMode) || 0;
+      if (!mode) return;
+      const freq = audioEngine.getFreq(), bins = 72, now = Date.now() * 0.001;
+      const energy = i => { const v = freq && freq.length ? (freq[Math.floor(i / bins * freq.length)] || 0) / 255 : 0.22 + (Math.sin(now * 2 + i * .19) + 1) * .13; return Math.max(.08, Math.min(1, v * (state.viz.sens || 1))); };
+      const w = cw * .9 * (state.viz.scale || 1), h = ch * .42 * (state.viz.scale || 1), baseY = ch * ((state.viz.y ?? 55) / 100);
+      targetCtx.save(); targetCtx.translate(cw * .5, baseY); targetCtx.rotate((state.viz.rotation || 0) * Math.PI / 180); targetCtx.globalCompositeOperation = 'screen';
+      if (mode === 1) {
+        const bar = w / bins;
+        for (let i=0;i<bins;i++) { const e=energy(i), bh=h*(.12+e*.88), x=-w/2+i*bar, hue=i<bins*.2?185:286; const g=targetCtx.createLinearGradient(0,-bh,0,0); g.addColorStop(0,'hsla('+hue+',100%,78%,.95)'); g.addColorStop(1,'hsla('+hue+',100%,55%,.8)'); targetCtx.shadowColor='hsl('+hue+',100%,65%)'; targetCtx.shadowBlur=10; targetCtx.fillStyle=g; targetCtx.fillRect(x,-bh,Math.max(1,bar*.72),bh); targetCtx.globalAlpha=.2; targetCtx.fillRect(x,4,Math.max(1,bar*.72),bh*.55); targetCtx.globalAlpha=1; }
+      } else if (mode === 2) {
+        const cols=34, rows=14, cell=w/cols, gap=Math.max(2,cell*.12);
+        for(let i=0;i<cols;i++){const active=Math.max(1,Math.round(energy(Math.floor(i/cols*bins))*rows));for(let j=0;j<active;j++){const hue=(i/cols*300+now*12)%360,x=-w/2+i*cell,y=-j*(h/rows);targetCtx.fillStyle='hsl('+hue+',100%,55%)';targetCtx.shadowColor=targetCtx.fillStyle;targetCtx.shadowBlur=7;targetCtx.fillRect(x,y-gap,cell-gap,Math.max(3,h/rows-gap));targetCtx.globalAlpha=.18;targetCtx.fillRect(x,-y+3,cell-gap,Math.max(2,h/rows-gap)*.7);targetCtx.globalAlpha=1;}}
+      } else if (mode === 3) {
+        const col=w/bins;
+        for(let i=0;i<bins;i++){const e=energy(i),bh=h*(.08+e*.92),x=-w/2+i*col,hue=(i/bins*360+now*18)%360,g=targetCtx.createLinearGradient(0,-bh,0,0);g.addColorStop(0,'hsla('+hue+',100%,72%,.95)');g.addColorStop(1,'hsla('+hue+',100%,48%,.9)');targetCtx.fillStyle=g;targetCtx.shadowColor='hsl('+hue+',100%,55%)';targetCtx.shadowBlur=5;targetCtx.fillRect(x,-bh,Math.max(1,col*.55),bh);targetCtx.globalAlpha=.2;targetCtx.fillRect(x,3,Math.max(1,col*.55),bh*.6);targetCtx.globalAlpha=1;}
+      } else if (mode === 4) {
+        const rx=Math.min(w*.42,h*.9), ry=rx*.48;
+        for(let i=0;i<bins;i++){const a=i/bins*Math.PI*2,e=energy(i),outer=rx*(.7+e*.45),x1=Math.cos(a)*rx*.62,y1=Math.sin(a)*ry*.62,x2=Math.cos(a)*outer,y2=Math.sin(a)*outer*.48,hue=(i/bins*360+now*12)%360;targetCtx.beginPath();targetCtx.moveTo(x1,y1);targetCtx.lineTo(x2,y2);targetCtx.strokeStyle='hsl('+hue+',100%,58%)';targetCtx.lineWidth=Math.max(1.5,w*.0025);targetCtx.shadowColor=targetCtx.strokeStyle;targetCtx.shadowBlur=8;targetCtx.stroke();}
+      }
+      targetCtx.restore();
+    }
     function drawFrame(targetCtx = ctx, cw = canvas.width, ch = canvas.height, t = state.currentTime, fastMode = false) {
       targetCtx.fillStyle = '#000000';
       targetCtx.fillRect(0, 0, cw, ch);
@@ -1112,6 +1146,7 @@
       }
 
       drawVisualizer(targetCtx, cw, ch, fastMode);
+      drawVisualizerOverlay(targetCtx, cw, ch);
 
       for (let i = 0; i < state.layers.length; i++) {
         const layer = state.layers[i];
@@ -1353,6 +1388,18 @@
       });
 
       document.getElementById('vizMode').addEventListener('change', (e) => { pushHistory(); state.viz.enabled = true; state.viz.mode = e.target.value; updateVizButton(); drawFrame(); });
+      document.querySelectorAll('.viz-overlay-pick').forEach((button) => {
+        button.addEventListener('click', () => {
+          pushHistory(); state.viz.enabled = true; state.viz.overlayMode = Number(button.dataset.overlay) || 0;
+          document.querySelectorAll('.viz-overlay-pick').forEach(b => b.classList.toggle('border-[#d4af37]', b === button));
+          updateVizButton(); drawFrame();
+        });
+      });
+      document.getElementById('btnClearVizOverlay').addEventListener('click', () => {
+        pushHistory(); state.viz.overlayMode = 0;
+        document.querySelectorAll('.viz-overlay-pick').forEach(b => b.classList.remove('border-[#d4af37]'));
+        drawFrame();
+      });
       document.getElementById('vizColorMode').addEventListener('change', (e) => { pushHistory(); state.viz.enabled = true; state.viz.colorMode = e.target.value; updateVizButton(); drawFrame(); });
       document.getElementById('vizCustomColor').addEventListener('pointerdown', pushHistory);
       document.getElementById('vizCustomColor').addEventListener('input', (e) => { state.viz.enabled = true; state.viz.customColor = e.target.value; updateVizButton(); drawFrame(); });
