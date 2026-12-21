@@ -208,6 +208,11 @@ object NativeAudioTranscoder {
         var muxerStarted = false
         var trackIndex = -1
         val info = MediaCodec.BufferInfo()
+        val sampleBuffer = ByteBuffer.allocateDirect(maxOf(maxInputSize, 4 * 1024 * 1024))
+        val bytesPerFrame = channels * 2
+        var pendingPcm: ByteBuffer? = null
+        var pendingPtsUs = 0L
+        var pendingConsumedBytes = 0L
         var inputDone = false
         var outputDone = false
         try {
@@ -220,34 +225,47 @@ object NativeAudioTranscoder {
                     if (inputIndex >= 0) {
                         val input = encoder.getInputBuffer(inputIndex) ?: error("Input PCM AAC tidak tersedia")
                         input.clear()
-                        val sampleTime = extractor.sampleTime
-                        if (sampleTime < 0L || sampleTime >= maxDurationUs) {
-                            encoder.queueInputBuffer(inputIndex, 0, 0, maxDurationUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            inputDone = true
-                        } else {
-                            val size = extractor.readSampleData(input, 0)
-                            if (size < 0) {
-                                encoder.queueInputBuffer(inputIndex, 0, 0, sampleTime, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        if (pendingPcm == null) {
+                            val sampleTime = extractor.sampleTime
+                            if (sampleTime < 0L || sampleTime >= maxDurationUs) {
+                                encoder.queueInputBuffer(inputIndex, 0, 0, maxDurationUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                                 inputDone = true
                             } else {
-                                if (gain != 1f) {
-                                    input.position(0)
-                                    input.limit(size)
-                                    val pcmBytes = ByteArray(size)
-                                    input.get(pcmBytes)
-                                    val samples = ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN)
-                                    while (samples.remaining() >= 2) {
-                                        val samplePosition = samples.position()
-                                        val sample = samples.short.toInt()
-                                        val adjusted = (sample * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-                                        samples.putShort(samplePosition, adjusted.toShort())
-                                    }
-                                    input.clear()
-                                    input.put(pcmBytes)
+                                sampleBuffer.clear()
+                                val size = extractor.readSampleData(sampleBuffer, 0)
+                                if (size < 0) {
+                                    encoder.queueInputBuffer(inputIndex, 0, 0, sampleTime, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                    inputDone = true
+                                } else {
+                                    sampleBuffer.position(0)
+                                    sampleBuffer.limit(size)
+                                    pendingPcm = sampleBuffer
+                                    pendingPtsUs = sampleTime
+                                    pendingConsumedBytes = 0L
+                                    extractor.advance()
                                 }
-                                encoder.queueInputBuffer(inputIndex, 0, size, sampleTime, 0)
-                                extractor.advance()
                             }
+                        }
+                        pendingPcm?.let { pending ->
+                            var chunkSize = minOf(pending.remaining(), input.remaining())
+                            chunkSize -= chunkSize % bytesPerFrame
+                            check(chunkSize > 0) { "Buffer input AAC terlalu kecil untuk satu sampel PCM" }
+                            val frameOffsetUs = pendingConsumedBytes * 1_000_000L / (sampleRate.toLong() * bytesPerFrame)
+                            val pcmBytes = ByteArray(chunkSize)
+                            pending.get(pcmBytes)
+                            if (gain != 1f) {
+                                val samples = ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN)
+                                while (samples.remaining() >= 2) {
+                                    val samplePosition = samples.position()
+                                    val sample = samples.short.toInt()
+                                    val adjusted = (sample * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                                    samples.putShort(samplePosition, adjusted.toShort())
+                                }
+                            }
+                            input.put(pcmBytes)
+                            encoder.queueInputBuffer(inputIndex, 0, chunkSize, pendingPtsUs + frameOffsetUs, 0)
+                            pendingConsumedBytes += chunkSize
+                            if (!pending.hasRemaining()) pendingPcm = null
                         }
                     }
                 }
