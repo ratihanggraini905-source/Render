@@ -50,6 +50,8 @@ assert.ok(nativeVideoEncoder.includes('BUFFER_FLAG_CODEC_CONFIG'), 'Native video
 assert.ok(nativeVideoEncoder.includes('audioExtractor') && nativeVideoEncoder.includes('writeAudioSamples()'), 'Native MP4 must include the AAC audio track');
 assert.ok(nativeAudioTranscoder.includes('MediaCodec.createDecoderByType') && nativeAudioTranscoder.includes('MediaCodec.createEncoderByType'), 'Imported audio must be decoded and transcoded to AAC');
 assert.ok(nativeAudioTranscoder.includes('drainAacOutput()'), 'AAC encoder output must be drained while feeding PCM');
+assert.ok(nativeAudioTranscoder.includes('bitrate.coerceIn') && nativeAudioTranscoder.includes('gain'), 'Native AAC export must apply selected quality and audio volume');
+assert.ok(mainActivity.includes('audioBitrateKbps') && mainActivity.includes('audioGain'), 'Android bridge must receive audio quality and volume settings');
 assert.ok(nativeRenderTest.includes('nativeTimelineVideoAndTranscodedAudioProducePlayableMp4Tracks'), 'An end-to-end native MP4 emulator test is required');
 assert.ok(nativeRenderTest.includes('MIMETYPE_VIDEO_AVC') && nativeRenderTest.includes('MIMETYPE_AUDIO_AAC'), 'Emulator test must verify both AVC and AAC tracks');
 assert.ok(mainActivity.includes('fun submitNativeFrame(') && mainActivity.includes('fun finishNativeRender('), 'Android bridge must accept timeline frames and finalize native MP4');
