@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
     private val nativeRenderCancelled = AtomicBoolean(false)
     @Volatile private var nativeEncoder: NativeVideoEncoder? = null
     @Volatile private var nativeRenderOutput: File? = null
+    @Volatile private var nativeRenderTitle: String = "fast-render-studio"
     private var pendingWebPermissionRequest: PermissionRequest? = null
 
     private val pickMediaLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -300,6 +301,7 @@ class MainActivity : ComponentActivity() {
                     }
                     check(!nativeRenderCancelled.get()) { "Ekspor dibatalkan" }
                     val safeTitle = title.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80).ifBlank { "fast-render-studio" }
+                    nativeRenderTitle = safeTitle
                     val output = File(cacheDir, "native-${safeTitle}-${System.nanoTime()}.mp4")
                     val encoder = NativeVideoEncoder(
                         output, width, height, fps,
@@ -352,7 +354,7 @@ class MainActivity : ComponentActivity() {
                     nativeEncoder = null
                     val output = nativeRenderOutput ?: error("File hasil render tidak ditemukan")
                     check(output.exists() && output.length() > 12L) { "MP4 hasil render kosong" }
-                    saveVideoFileToGallery(output, "fast-render-studio")
+                    saveVideoFileToGallery(output, nativeRenderTitle)
                     output.delete()
                     nativeRenderOutput = null
                     notifyWeb("window.onNativeRenderFinished && window.onNativeRenderFinished(${org.json.JSONObject.quote(callbackId)}, null);")
