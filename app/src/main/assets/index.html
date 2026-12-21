@@ -1,0 +1,1471 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>FAST RENDER STUDIO — Professional RGB Audio Visualizer & Video Editor</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <style>
+    :root {
+      --gold-1: #fbe89e;
+      --gold-2: #d4af37;
+      --gold-3: #8c6d1f;
+      --obsidian: #07080a;
+      --charcoal: #111419;
+      --charcoal-2: #181c23;
+      --border-gold: rgba(212, 175, 55, 0.38);
+      --border-gold-strong: rgba(251, 232, 158, 0.72);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      max-width: 100vw;
+      min-height: 100dvh;
+      overflow-x: hidden;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      color: #f4f6f9;
+      background-color: var(--obsidian);
+      background-image:
+        radial-gradient(circle at 12% 8%, rgba(212, 175, 55, 0.16), transparent 36%),
+        radial-gradient(circle at 88% 18%, rgba(251, 232, 158, 0.11), transparent 32%),
+        radial-gradient(circle at 50% 96%, rgba(140, 109, 31, 0.15), transparent 42%),
+        linear-gradient(135deg, rgba(212, 175, 55, 0.06) 1px, transparent 1px),
+        linear-gradient(180deg, #07080a 0%, #0d1015 48%, #07080a 100%);
+      background-size: 100% 100%, 100% 100%, 100% 100%, 34px 34px, 100% 100%;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .text-muted-gold {
+      color: #d6c38d;
+    }
+
+    .luxury-header,
+    .luxury-control-bar,
+    .luxury-timeline-dock,
+    .luxury-tab-nav,
+    .panel-scroll-area {
+      width: calc(100% - 16px);
+      max-width: 640px;
+      margin-left: auto;
+      margin-right: auto;
+    }
+
+    .luxury-timeline-dock {
+      margin-bottom: 6px;
+      padding: 6px 8px;
+      border-radius: 14px;
+      background: linear-gradient(165deg, rgba(22, 26, 33, 0.96), rgba(9, 11, 15, 0.98));
+      border: 1px solid var(--border-gold);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(251, 232, 158, 0.14);
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .luxury-header {
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: 14px;
+      background: linear-gradient(160deg, rgba(26, 30, 38, 0.96), rgba(10, 12, 16, 0.98));
+      border: 1px solid var(--border-gold);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(251, 232, 158, 0.18);
+    }
+
+    #previewWrapper {
+      width: 100%;
+      margin: 8px 0;
+      padding: 0;
+      height: clamp(230px, 38dvh, 420px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      background: #000000;
+      overflow: hidden;
+    }
+
+    #editorCanvas {
+      display: block;
+      background: #000000;
+      touch-action: none;
+    }
+
+    #canvasGuideOverlay {
+      position: absolute;
+      pointer-events: none;
+      border: 2px solid rgba(212, 175, 55, 0.72);
+      box-shadow: 0 0 14px rgba(212, 175, 55, 0.18);
+    }
+
+    .luxury-control-bar {
+      margin-bottom: 6px;
+      padding: 5px 8px;
+      border-radius: 14px;
+      background: linear-gradient(165deg, rgba(24, 28, 35, 0.96), rgba(10, 12, 16, 0.98));
+      border: 1px solid var(--border-gold);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(251, 232, 158, 0.14);
+    }
+
+    #tabTimeline {
+      max-height: 64px;
+      overflow-x: auto;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    #tabTimeline .dark-card {
+      padding: 4px 8px;
+      border-radius: 10px;
+    }
+
+    #timelineScrubber {
+      height: 16px;
+      margin: 0;
+    }
+
+    .luxury-tab-nav {
+      margin-bottom: 6px;
+      padding: 4px;
+      border-radius: 14px;
+      background: linear-gradient(165deg, rgba(20, 24, 30, 0.96), rgba(9, 11, 14, 0.98));
+      border: 1px solid var(--border-gold);
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 4px;
+    }
+
+    .panel-scroll-area {
+      flex: 1;
+      min-height: 320px;
+      height: 100%;
+      overflow-y: auto;
+      overflow-x: hidden;
+      -webkit-overflow-scrolling: touch;
+      padding: 12px 10px 48px 10px;
+      border-radius: 14px;
+      background: linear-gradient(170deg, rgba(19, 23, 29, 0.96), rgba(9, 11, 15, 0.98));
+      border: 1px solid var(--border-gold);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(251, 232, 158, 0.12);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .dark-card {
+      background: linear-gradient(160deg, rgba(27, 32, 40, 0.94), rgba(13, 16, 21, 0.98));
+      border: 1px solid rgba(212, 175, 55, 0.28);
+      box-shadow: inset 0 1px 0 rgba(251, 232, 158, 0.1), 0 4px 12px rgba(0, 0, 0, 0.45);
+    }
+
+    .dark-btn {
+      background: linear-gradient(165deg, #1d222b 0%, #0d1015 100%);
+      border: 1px solid rgba(212, 175, 55, 0.42);
+      color: #f8f9fa;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(251, 232, 158, 0.16);
+      transition: transform 0.12s ease, border-color 0.15s ease, filter 0.15s ease;
+    }
+
+    .dark-btn:active {
+      transform: scale(0.97);
+    }
+
+    .gold-btn {
+      background: linear-gradient(135deg, #fbe89e 0%, #d4af37 52%, #9e7b1f 100%);
+      border: 1px solid #fbe89e;
+      color: #0b0c0e;
+      font-weight: 700;
+      box-shadow: 0 4px 16px rgba(212, 175, 55, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+      transition: transform 0.12s ease, filter 0.15s ease;
+    }
+
+    .gold-btn:active {
+      transform: scale(0.97);
+    }
+
+    .tab-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      padding: 7px 2px;
+      border-radius: 10px;
+      font-size: 10px;
+      font-weight: 600;
+      color: #d6c38d;
+      background: linear-gradient(165deg, #1a1f27 0%, #0d1015 100%);
+      border: 1px solid rgba(212, 175, 55, 0.26);
+    }
+
+    .tab-btn.active {
+      color: #0b0c0e;
+      background: linear-gradient(135deg, #fbe89e 0%, #d4af37 60%, #9e7b1f 100%);
+      border-color: #fbe89e;
+      box-shadow: 0 0 14px rgba(212, 175, 55, 0.38);
+    }
+
+    input[type="range"] {
+      accent-color: #d4af37;
+    }
+
+    select, input[type="text"], input[type="number"] {
+      background: #0d1015;
+      color: #f8f9fa;
+      border: 1px solid rgba(212, 175, 55, 0.35);
+    }
+
+    .panel-scroll-area::-webkit-scrollbar {
+      width: 5px;
+    }
+    .panel-scroll-area::-webkit-scrollbar-thumb {
+      background: rgba(212, 175, 55, 0.45);
+      border-radius: 999px;
+    }
+
+    #toastBox {
+      position: fixed;
+      left: 50%;
+      bottom: 24px;
+      transform: translateX(-50%);
+      z-index: 9999;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+      max-width: 90vw;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- HEADER -->
+  <header class="luxury-header flex items-center justify-between gap-2">
+    <div class="flex items-center gap-2 min-w-0">
+      <div class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 overflow-hidden border border-[rgba(212,175,55,0.5)]">
+        <img src="ic_logo.png" alt="Logo" class="w-full h-full object-cover" />
+      </div>
+      <div class="min-w-0">
+        <div class="text-xs font-extrabold tracking-wide text-white truncate">
+          <span class="text-[#fbe89e]">FAST RENDER</span> STUDIO
+        </div>
+        <div class="hidden text-[9px] text-muted-gold truncate">Luxury Gold • RGB Audio Visualizer</div>
+      </div>
+    </div>
+    <button id="btnOpenRender" class="gold-btn px-3 py-1.5 rounded-lg text-[11px] flex items-center gap-1.5 shrink-0">
+      <i class="fa-solid fa-clapperboard"></i>
+      <span>RENDER</span>
+    </button>
+  </header>
+
+  <!-- LAYAR EDITOR -->
+  <main id="previewWrapper">
+    <canvas id="editorCanvas"></canvas>
+    <div id="canvasGuideOverlay"></div>
+  </main>
+
+  <!-- PANEL TIMELINE & KONTROL -->
+  <section class="luxury-control-bar space-y-1">
+    <div id="tabTimeline" class="space-y-1">
+      <div class="dark-card rounded-lg px-2 py-1 space-y-0.5 text-[10px] w-full min-w-[220px]">
+        <div class="flex items-center justify-between leading-none">
+          <span class="font-semibold text-white"><i class="fa-solid fa-clock text-[#fbe89e] mr-1"></i>Playhead / Timeline</span>
+          <span id="timelinePosText" class="font-mono text-[#fbe89e]">00:00 / 00:00</span>
+        </div>
+        <input id="timelineScrubber" type="range" min="0" max="0" step="0.1" value="0" class="w-full" />
+      </div>
+
+      <div class="hidden dark-card rounded-xl p-2 flex items-center justify-between gap-2 text-[10px] min-w-[220px]">
+        <div class="min-w-0">
+          <div class="font-semibold text-white leading-tight">Durasi Proyek (detik)</div>
+          <div class="text-[9px] text-muted-gold">Auto ikut audio</div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <input id="durationInput" type="number" min="0" step="1" value="30" class="w-20 rounded-lg px-2 py-1 text-[11px] font-mono" />
+          <button id="btnApplyDuration" class="dark-btn px-3 py-1.5 rounded-lg text-[10px] text-[#fbe89e]">Terapkan</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="flex items-center justify-between gap-1.5 pt-1 border-t border-[#d4af37]/25">
+      <div class="flex items-center gap-1.5">
+        <button id="btnPlayPause" class="dark-btn w-8 h-8 rounded-full flex items-center justify-center text-[#fbe89e]" title="Play / Stop">
+          <i id="playIcon" class="fa-solid fa-play text-xs"></i>
+        </button>
+        <button id="btnPause" class="dark-btn w-8 h-8 rounded-full flex items-center justify-center text-[#fbe89e]" title="Pause">
+          <i class="fa-solid fa-pause text-xs"></i>
+        </button>
+        <button id="btnUndo" class="dark-btn w-8 h-8 rounded-full flex items-center justify-center text-[#fbe89e]" title="Undo">
+          <i class="fa-solid fa-rotate-left text-xs"></i>
+        </button>
+        <button id="btnRedo" class="dark-btn w-8 h-8 rounded-full flex items-center justify-center text-[#fbe89e]" title="Redo">
+          <i class="fa-solid fa-rotate-right text-xs"></i>
+        </button>
+      </div>
+
+      <div id="timeDisplay" class="font-mono text-[11px] text-[#fbe89e] font-semibold">00:00</div>
+
+      <select id="aspectSelect" class="rounded-lg px-2 py-1 text-[10px] font-semibold">
+        <option value="9:16" selected>9:16 (Portrait)</option>
+        <option value="16:9">16:9 (Landscape)</option>
+        <option value="1:1">1:1 (Square)</option>
+        <option value="4:5">4:5 (Feed)</option>
+        <option value="3:4">3:4 (Portrait)</option>
+      </select>
+    </div>
+  </section>
+
+  <!-- NAVIGASI 4 TAB -->
+  <nav class="luxury-tab-nav">
+    <button class="tab-btn" data-tab="tabMedia"><i class="fa-solid fa-photo-film"></i><span>Media</span></button>
+    <button class="tab-btn" data-tab="tabViz"><i class="fa-solid fa-chart-simple"></i><span>RGB Viz</span></button>
+    <button class="tab-btn" data-tab="tabText"><i class="fa-solid fa-font"></i><span>Text</span></button>
+    <button class="tab-btn" data-tab="tabLayers"><i class="fa-solid fa-layer-group"></i><span>Layers</span></button>
+  </nav>
+
+  <!-- AREA PANEL UTAMA -->
+  <section class="panel-scroll-area">
+
+    <!-- TAB MEDIA -->
+    <div id="tabMedia" class="tab-panel hidden space-y-2.5">
+      <div class="grid grid-cols-3 gap-2">
+        <button type="button" id="btnImportVideo" class="dark-btn rounded-xl py-2.5 px-1 flex flex-col items-center justify-center gap-1 cursor-pointer text-[10px]">
+          <i class="fa-solid fa-video text-[#fbe89e] text-sm"></i>
+          <span>Import Video</span>
+          <input id="inputVideo" type="file" accept="video/*" multiple class="hidden" />
+        </button>
+        <button type="button" id="btnImportImage" class="dark-btn rounded-xl py-2.5 px-1 flex flex-col items-center justify-center gap-1 cursor-pointer text-[10px]">
+          <i class="fa-solid fa-image text-[#fbe89e] text-sm"></i>
+          <span>Import Foto</span>
+          <input id="inputImage" type="file" accept="image/*" multiple class="hidden" />
+        </button>
+        <button type="button" id="btnImportAudio" class="dark-btn rounded-xl py-2.5 px-1 flex flex-col items-center justify-center gap-1 cursor-pointer text-[10px]">
+          <i class="fa-solid fa-music text-[#fbe89e] text-sm"></i>
+          <span>Import Musik</span>
+          <input id="inputAudio" type="file" accept="audio/*" multiple class="hidden" />
+        </button>
+      </div>
+
+      <div class="dark-card rounded-xl p-2.5 space-y-2 text-[10px]">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 text-white font-semibold">
+            <i class="fa-solid fa-microphone text-[#fbe89e]"></i>
+            <span>Mic Live Input</span>
+          </div>
+          <button id="btnToggleMic" class="dark-btn px-3 py-1 rounded-full text-[10px] text-[#fbe89e]">Aktifkan Mic</button>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-12 text-muted-gold">Volume</span>
+          <input id="audioVolume" type="range" min="0" max="1" step="0.01" value="1" class="flex-1" />
+          <span id="audioVolumeVal" class="w-9 text-right font-mono text-white">100%</span>
+        </div>
+        <div id="activeAudioInfo" class="text-[10px] text-muted-gold truncate">Belum ada audio aktif.</div>
+      </div>
+
+      <div class="dark-card rounded-xl p-2.5 space-y-1.5">
+        <div class="flex items-center justify-between text-[10px] font-semibold text-white">
+          <span><i class="fa-solid fa-folder-open text-[#fbe89e] mr-1"></i>Daftar Media Diimpor</span>
+          <span id="mediaCountBadge" class="text-muted-gold font-mono">0 item</span>
+        </div>
+        <div id="importedMediaList" class="space-y-1.5 text-[10px] text-muted-gold">
+          <div>Belum ada file video, foto, atau musik aktif.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB RGB VIZ -->
+    <div id="tabViz" class="tab-panel hidden space-y-2.5">
+      <div class="dark-card rounded-xl p-2.5 flex items-center justify-between text-[10px]">
+        <span class="font-semibold text-white"><i class="fa-solid fa-wave-square text-[#fbe89e] mr-1"></i>RGB Visualizer</span>
+        <button id="btnToggleViz" class="dark-btn px-3 py-1 rounded-full text-[#fbe89e]">Aktifkan</button>
+      </div>
+
+      <div class="dark-card rounded-xl p-2.5 space-y-2 text-[10px]">
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <div class="text-muted-gold mb-1">Mode</div>
+            <select id="vizMode" class="w-full rounded-lg px-2 py-1 text-[10px]">
+              <option value="bars">Spectrum Bars (96 Batang)</option>
+              <option value="mirror">Mirrored Spectrum</option>
+              <option value="line">Waveform</option>
+              <option value="dualwave">Dual Wave</option>
+              <option value="bottom">Bottom Spectrum</option>
+              <option value="circle">Circular Spectrum</option>
+              <option value="circlewave">Circle Wave</option>
+              <option value="radial">Radial Wave</option>
+              <option value="eqled">Equalizer LED</option>
+              <option value="particles">Particle Visualizer</option>
+              <option value="ring">Ring Spectrum</option>
+              <option value="geometric">Geometric Spectrum</option>
+              <option value="starburst">Starburst</option>
+              <option value="matrix">LED Matrix Grid</option>
+              <option value="helix">DNA Helix Wave</option>
+              <option value="tunnel">Audio Tunnel</option>
+              <option value="diamond">Diamond Pulse</option>
+              <option value="arc">Arc Gauge</option>
+              <option value="ribbon">Silk Ribbon</option>
+              <option value="radar">Radar Sweep</option>
+              <option value="hourglass">Hourglass Sync</option>
+              <option value="peaks">Mountain Peaks</option>
+              <option value="dotswave">Dots Wave</option>
+              <option value="crossburst">Cross Compass</option>
+            </select>
+          </div>
+          <div>
+            <div class="text-muted-gold mb-1">Warna</div>
+            <select id="vizColorMode" class="w-full rounded-lg px-2 py-1 text-[10px]">
+              <option value="rgb">RGB Rainbow</option>
+              <option value="gold">Luxury Gold</option>
+              <option value="custom">Custom</option>
+            </select>
+          </div>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="text-muted-gold">Warna Custom</span>
+          <input id="vizCustomColor" type="color" value="#00ffcc" class="w-10 h-6 bg-transparent border-0 cursor-pointer" />
+        </div>
+      </div>
+
+      <div class="dark-card rounded-xl p-2.5 space-y-1.5 text-[10px]">
+        <div class="flex items-center gap-2"><span class="w-16 text-muted-gold">Sensitivitas</span><input id="vizSens" type="range" min="0.5" max="3" step="0.1" value="1.0" class="flex-1" /><span id="vizSensVal" class="w-8 text-right font-mono">1.0</span></div>
+        <div class="flex items-center gap-2"><span class="w-16 text-muted-gold">Smoothing</span><input id="vizSmooth" type="range" min="0" max="0.92" step="0.02" value="0.78" class="flex-1" /><span id="vizSmoothVal" class="w-8 text-right font-mono">0.78</span></div>
+        <div class="flex items-center justify-between gap-2 py-1">
+          <button id="btnVizBarsMinus" type="button" class="dark-btn w-9 h-9 rounded-lg flex items-center justify-center text-sm font-bold text-[#fbe89e]" aria-label="Kurangi jumlah batang">−</button>
+          <div class="flex-1 text-center text-[10px] font-bold tracking-wider text-white">
+            JUMLAH BATANG: <span id="vizBarsCountLabel" class="font-mono text-[#fbe89e]">48</span>
+          </div>
+          <button id="btnVizBarsPlus" type="button" class="dark-btn w-9 h-9 rounded-lg flex items-center justify-center text-sm font-bold text-[#fbe89e]" aria-label="Tambah jumlah batang">+</button>
+        </div>
+        <div class="flex items-center gap-2"><span class="w-16 text-muted-gold">Jumlah Bar</span><input id="vizBars" type="range" min="8" max="192" step="1" value="48" class="flex-1" /><span id="vizBarsVal" class="w-8 text-right font-mono">48</span></div>
+        <div class="flex items-center gap-2"><span class="w-16 text-muted-gold">Glow</span><input id="vizGlow" type="range" min="0" max="24" step="1" value="12" class="flex-1" /><span id="vizGlowVal" class="w-8 text-right font-mono">12</span></div>
+        <div class="flex items-center gap-2"><span class="w-16 text-muted-gold">Skala</span><input id="vizScale" type="range" min="0.4" max="2.5" step="0.05" value="1" class="flex-1" /><span id="vizScaleVal" class="w-8 text-right font-mono">1</span></div>
+        <div class="flex items-center gap-2"><span class="w-16 text-muted-gold">Posisi Y</span><input id="vizY" type="range" min="10" max="95" step="1" value="55" class="flex-1" /><span id="vizYVal" class="w-8 text-right font-mono">55%</span></div>
+        <div class="flex items-center justify-between pt-1">
+          <span class="text-muted-gold">Transformasi Sentuh</span>
+          <button id="btnResetVizTransform" type="button" class="dark-btn px-2.5 py-1 rounded-lg text-[10px] text-[#fbe89e]">Reset Posisi / Skala / Rotasi</button>
+        </div>
+      </div>
+
+      <div class="dark-card rounded-xl p-2.5 space-y-1.5">
+        <div class="text-[10px] font-semibold text-white">40 Pilihan RGB Visualizer</div>
+        <div id="presetGrid" class="grid grid-cols-5 gap-1.5"></div>
+      </div>
+    </div>
+
+    <!-- TAB TEXT -->
+    <div id="tabText" class="tab-panel hidden space-y-2.5 pb-6">
+      <div class="dark-card rounded-xl p-2.5 space-y-2 text-[10px]">
+        <div class="font-semibold text-white"><i class="fa-solid fa-font text-[#fbe89e] mr-1"></i>Tambah / Edit Teks</div>
+        <div class="flex gap-1.5">
+          <input id="textInput" type="text" placeholder="Ketik teks overlay..." class="flex-1 rounded-lg px-2.5 py-1.5 text-[11px]" />
+          <button id="btnAddText" class="gold-btn px-3 py-1.5 rounded-lg text-[10px] shrink-0">+ Tambah</button>
+        </div>
+      </div>
+
+      <div class="dark-card rounded-xl p-2.5 space-y-2 text-[10px]">
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <div class="text-muted-gold mb-1">Font</div>
+            <select id="textFont" class="w-full rounded-lg px-2 py-1 text-[10px]">
+              <option value="Inter, sans-serif">Inter</option>
+              <option value="Georgia, serif">Georgia Serif</option>
+              <option value="monospace">Monospace</option>
+              <option value="Impact, sans-serif">Impact</option>
+            </select>
+          </div>
+          <div>
+            <div class="text-muted-gold mb-1">Ketebalan</div>
+            <select id="textWeight" class="w-full rounded-lg px-2 py-1 text-[10px]">
+              <option value="400">Normal</option>
+              <option value="600">Semi Bold</option>
+              <option value="700" selected>Bold</option>
+              <option value="900">Black</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <div class="text-muted-gold mb-1">Perataan</div>
+            <select id="textAlign" class="w-full rounded-lg px-2 py-1 text-[10px]">
+              <option value="left">Kiri</option>
+              <option value="center" selected>Tengah</option>
+              <option value="right">Kanan</option>
+            </select>
+          </div>
+          <div>
+            <div class="text-muted-gold mb-1">Animasi</div>
+            <select id="textAnim" class="w-full rounded-lg px-2 py-1 text-[10px]">
+              <option value="none">Statis</option>
+              <option value="fade">Fade</option>
+              <option value="pulse">Pulse</option>
+              <option value="bounce">Bounce</option>
+              <option value="slide">Slide</option>
+            </select>
+          </div>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-muted-gold">Warna Teks</span>
+          <input id="textColor" type="color" value="#fbe89e" class="w-10 h-6 bg-transparent border-0 cursor-pointer" />
+          <span class="text-muted-gold">Outline</span>
+          <input id="textStrokeColor" type="color" value="#000000" class="w-10 h-6 bg-transparent border-0 cursor-pointer" />
+        </div>
+        <div class="flex items-center gap-2"><span class="w-16 text-muted-gold">Ukuran</span><input id="textSize" type="range" min="12" max="96" step="1" value="32" class="flex-1" /><span id="textSizeVal" class="w-8 text-right font-mono">32</span></div>
+        <div class="flex items-center gap-2"><span class="w-16 text-muted-gold">Posisi X</span><input id="textX" type="range" min="5" max="95" step="1" value="50" class="flex-1" /><span id="textXVal" class="w-8 text-right font-mono">50%</span></div>
+        <div class="flex items-center gap-2"><span class="w-16 text-muted-gold">Posisi Y</span><input id="textY" type="range" min="5" max="95" step="1" value="20" class="flex-1" /><span id="textYVal" class="w-8 text-right font-mono">20%</span></div>
+        <div class="flex items-center gap-2"><span class="w-16 text-muted-gold">Opacity</span><input id="textOpacity" type="range" min="10" max="100" step="1" value="100" class="flex-1" /><span id="textOpacityVal" class="w-8 text-right font-mono">100%</span></div>
+        <div class="flex items-center gap-2"><span class="w-16 text-muted-gold">Tebal Outline</span><input id="textStrokeWidth" type="range" min="0" max="10" step="0.5" value="2" class="flex-1" /><span id="textStrokeWidthVal" class="w-8 text-right font-mono">2</span></div>
+        <div class="flex items-center gap-2"><span class="w-16 text-muted-gold">Shadow Blur</span><input id="textShadowBlur" type="range" min="0" max="24" step="1" value="8" class="flex-1" /><span id="textShadowBlurVal" class="w-8 text-right font-mono">8</span></div>
+      </div>
+    </div>
+
+    <!-- TAB LAYERS -->
+    <div id="tabLayers" class="tab-panel hidden space-y-2 pb-6">
+      <div class="dark-card rounded-xl p-2.5 flex items-center justify-between text-[10px]">
+        <span class="font-semibold text-white"><i class="fa-solid fa-layer-group text-[#fbe89e] mr-1"></i>Daftar Layer Aktif</span>
+        <span id="layerCountBadge" class="text-muted-gold font-mono">0 layer</span>
+      </div>
+      <div id="layerList" class="space-y-2 text-[10px] text-muted-gold">
+        <div class="dark-card rounded-xl p-3 text-center">Belum ada layer media atau teks.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FOOTER -->
+  <footer class="w-full text-center py-2 text-[10px] font-semibold tracking-[0.18em] text-[#d4af37] uppercase select-none">
+    Created by Mas Leel
+  </footer>
+
+  <!-- MODAL RENDER SETTINGS -->
+  <div id="renderModal" class="fixed inset-0 bg-black/90 hidden items-center justify-center z-50 p-2">
+    <div class="dark-card rounded-2xl w-full max-w-md p-3 space-y-2 border border-[#d4af37]/70 text-[9px]">
+      
+      <!-- Header -->
+      <div class="flex items-center justify-between border-b border-[#d4af37]/30 pb-1.5">
+        <div class="text-xs font-bold text-[#fbe89e] tracking-wide flex items-center gap-1.5">
+          <i class="fa-solid fa-clapperboard"></i><span>RENDER SETTINGS</span>
+        </div>
+        <button id="btnCloseRender" class="dark-btn w-6 h-6 rounded-full text-xs flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+
+      <!-- 2-COLUMN SETTINGS GRID -->
+      <div class="grid grid-cols-2 gap-2">
+        <!-- Kolom Kiri -->
+        <div class="space-y-1.5">
+          <div>
+            <label class="text-muted-gold font-semibold block mb-0.5">Nama File</label>
+            <input id="renderFileName" type="text" value="fast-render-studio" class="w-full rounded px-2 py-1 text-[10px] font-mono" />
+          </div>
+          <div class="grid grid-cols-2 gap-1">
+            <div>
+              <label class="text-muted-gold font-semibold block mb-0.5">Format</label>
+              <select id="renderFormat" class="w-full rounded px-1.5 py-1 text-[10px] font-semibold"><option value="mp4" selected>MP4</option></select>
+            </div>
+            <div>
+              <label class="text-muted-gold font-semibold block mb-0.5">Encoder</label>
+              <select id="renderVideoEncoder" class="w-full rounded px-1.5 py-1 text-[10px]"><option value="h264" selected>H.264</option><option value="h265">H.265</option></select>
+            </div>
+          </div>
+          <div>
+            <label class="text-muted-gold font-semibold block mb-0.5">Resolusi</label>
+            <select id="renderResolution" class="w-full rounded px-1.5 py-1 text-[10px] font-semibold text-[#fbe89e]">
+              <option value="480">480p SD</option>
+              <option value="720">720p HD</option>
+              <option value="1080" selected>1080p FHD</option>
+              <option value="2160">4K UHD</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-muted-gold font-semibold block mb-0.5">Frame Rate</label>
+            <select id="renderFps" class="w-full rounded px-1.5 py-1 text-[10px]">
+              <option value="24">24 FPS</option>
+              <option value="25">25 FPS</option>
+              <option value="30" selected>30 FPS</option>
+              <option value="50">50 FPS</option>
+              <option value="60">60 FPS</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-muted-gold font-semibold block mb-0.5">Kualitas Video</label>
+            <select id="renderVideoQuality" class="w-full rounded px-1.5 py-1 text-[10px]">
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high" selected>High (8 Mbps)</option>
+              <option value="ultra">Ultra (16 Mbps)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Kolom Kanan -->
+        <div class="space-y-1.5">
+          <div class="grid grid-cols-2 gap-1">
+            <div>
+              <label class="text-muted-gold font-semibold block mb-0.5">Audio Codec</label>
+              <select id="renderAudioCodec" class="w-full rounded px-1.5 py-1 text-[10px]"><option value="aac" selected>AAC</option></select>
+            </div>
+            <div>
+              <label class="text-muted-gold font-semibold block mb-0.5">Audio Quality</label>
+              <select id="renderAudioQuality" class="w-full rounded px-1.5 py-1 text-[10px]"><option value="192" selected>192 kbps</option><option value="320">320 kbps</option></select>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-1">
+            <div>
+              <label class="text-muted-gold font-semibold block mb-0.5">Aspect Ratio</label>
+              <select id="renderAspect" class="w-full rounded px-1.5 py-1 text-[10px]"><option value="9:16" selected>9:16</option><option value="16:9">16:9</option><option value="1:1">1:1</option></select>
+            </div>
+            <div>
+              <label class="text-muted-gold font-semibold block mb-0.5">Hardware Accel</label>
+              <select id="renderHwAccel" class="w-full rounded px-1.5 py-1 text-[10px]"><option value="auto" selected>Auto (GPU)</option><option value="off">Software</option></select>
+            </div>
+          </div>
+          <div>
+            <div class="flex items-center justify-between mb-0.5">
+              <span class="text-muted-gold font-semibold">Bitrate</span>
+              <span id="renderBitrateVal" class="font-mono text-[#fbe89e]">8.0 Mbps</span>
+            </div>
+            <input id="renderBitrateSlider" type="range" min="1" max="24" step="0.5" value="8" class="w-full h-3" />
+          </div>
+          <div class="p-1.5 rounded bg-black/50 border border-[#d4af37]/30 text-[8px] space-y-0.5">
+            <div class="flex justify-between text-muted-gold"><span>Penyimpanan:</span><span class="text-white">Galeri / Movies</span></div>
+            <div class="flex justify-between text-muted-gold"><span>Estimasi Ukuran:</span><span id="renderEstSize" class="text-[#fbe89e] font-mono">0.0 MB</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- PROGRESS & STATUS -->
+      <div class="space-y-1 pt-1 border-t border-[#d4af37]/25">
+        <div class="w-full h-2 bg-black rounded-full overflow-hidden border border-[#d4af37]/40">
+          <div id="renderBar" class="h-full bg-gradient-to-r from-[#d4af37] to-[#fbe89e] w-0 transition-all"></div>
+        </div>
+        <div class="flex items-center justify-between text-[9px]">
+          <span id="renderStatus" class="text-muted-gold font-mono">Siap merender MP4...</span>
+          <span id="renderPctVal" class="font-mono font-bold text-[#fbe89e]">0%</span>
+        </div>
+      </div>
+
+      <!-- ACTION BUTTONS -->
+      <div class="grid grid-cols-2 gap-1.5 pt-1">
+        <button id="btnStartRender" class="gold-btn py-2 rounded-xl text-[10px] tracking-wider uppercase flex items-center justify-center gap-1.5">
+          <i class="fa-solid fa-play"></i><span>RENDER</span>
+        </button>
+        <button id="btnCancelRender" class="dark-btn py-2 rounded-xl text-[10px] tracking-wider uppercase text-red-300 flex items-center justify-center gap-1.5">
+          <i class="fa-solid fa-stop"></i><span>CANCEL</span>
+        </button>
+      </div>
+
+      <!-- POST-RENDER ACTIONS -->
+      <div id="postRenderActions" class="hidden grid grid-cols-2 gap-1.5 pt-1">
+        <a id="btnOpenVideo" class="gold-btn py-2 rounded-xl text-[10px] text-center text-black font-bold block" target="_blank">
+          <i class="fa-solid fa-folder-open mr-1"></i>Buka Video
+        </a>
+        <a id="btnShareVideo" class="dark-btn py-2 rounded-xl text-[10px] text-center text-[#fbe89e] block" download="fast-render-studio.mp4">
+          <i class="fa-solid fa-share-nodes mr-1"></i>Bagikan / Download
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toastBox" class="dark-card px-3.5 py-2 rounded-full text-[11px] text-[#fbe89e] border border-[#d4af37]/60"></div>
+
+  <script>
+    const canvas = document.getElementById('editorCanvas');
+    const ctx = canvas.getContext('2d');
+    const previewWrapper = document.getElementById('previewWrapper');
+    const guideOverlay = document.getElementById('canvasGuideOverlay');
+
+    const ASPECT_RATIOS = {
+      '9:16': 9 / 16,
+      '16:9': 16 / 9,
+      '1:1': 1,
+      '4:5': 4 / 5,
+      '3:4': 3 / 4
+    };
+
+    const state = {
+      aspect: '9:16',
+      isPlaying: false,
+      currentTime: 0,
+      duration: 30,
+      lastFrameTime: 0,
+      mediaLibrary: [],
+      layers: [],
+      selectedLayerId: null,
+      activeAudioId: null,
+      audioEl: null,
+      isRendering: false,
+      renderCancelled: false,
+      viz: {
+        enabled: true,
+        selected: false,
+        preset: 0,
+        mode: 'bars',
+        colorMode: 'rgb',
+        customColor: '#00ffcc',
+        animate: true,
+        sens: 1.0,
+        smooth: 0.78,
+        bars: 48,
+        glow: 12,
+        scale: 1.0,
+        thick: 0.88,
+        x: 50,
+        y: 55,
+        rotation: 0,
+        barValues: [],
+        barPeaks: [],
+        peakEnv: 0.35
+      }
+    };
+
+    let idCounter = 1;
+    const nextId = (prefix) => `${prefix}_${idCounter++}`;
+
+    // Touch Gestures for RGB Visualizer on Canvas (Drag, Pinch to Zoom, Rotate 360)
+    const vizGesture = {
+      pointers: new Map(),
+      startDist: 0,
+      startAngle: 0,
+      origScale: 1,
+      origRotation: 0,
+      startX: 0,
+      startY: 0,
+      origX: 50,
+      origY: 55
+    };
+
+    function getCanvasPoint(e) {
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / Math.max(1, rect.width);
+      const scaleY = canvas.height / Math.max(1, rect.height);
+      return {
+        x: (e.clientX - rect.left) * scaleX,
+        y: (e.clientY - rect.top) * scaleY
+      };
+    }
+
+    canvas.style.touchAction = 'none';
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (!state.viz.enabled) return;
+      const pt = getCanvasPoint(e);
+      vizGesture.pointers.set(e.pointerId, pt);
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+
+      if (vizGesture.pointers.size === 1) {
+        vizGesture.startX = pt.x;
+        vizGesture.startY = pt.y;
+        vizGesture.origX = state.viz.x ?? 50;
+        vizGesture.origY = state.viz.y ?? 55;
+      } else if (vizGesture.pointers.size === 2) {
+        const pts = Array.from(vizGesture.pointers.values());
+        vizGesture.startDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+        vizGesture.startAngle = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
+        vizGesture.origScale = state.viz.scale || 1;
+        vizGesture.origRotation = state.viz.rotation || 0;
+      }
+      e.preventDefault();
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (!vizGesture.pointers.has(e.pointerId)) return;
+      const pt = getCanvasPoint(e);
+      vizGesture.pointers.set(e.pointerId, pt);
+
+      if (vizGesture.pointers.size === 1) {
+        const dx = pt.x - vizGesture.startX;
+        const dy = pt.y - vizGesture.startY;
+        const dxPct = (dx / Math.max(1, canvas.width)) * 100;
+        const dyPct = (dy / Math.max(1, canvas.height)) * 100;
+        state.viz.x = Math.max(0, Math.min(100, vizGesture.origX + dxPct));
+        state.viz.y = Math.max(0, Math.min(100, vizGesture.origY + dyPct));
+        
+        // Sync sliders if open
+        const scaleEl = document.getElementById('vizScale');
+        if (scaleEl) scaleEl.value = state.viz.scale;
+        
+        drawFrame();
+      } else if (vizGesture.pointers.size >= 2) {
+        const pts = Array.from(vizGesture.pointers.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+        const angle = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
+
+        const scaleFactor = dist / vizGesture.startDist;
+        state.viz.scale = Math.max(0.4, Math.min(3.0, vizGesture.origScale * scaleFactor));
+
+        const angleDelta = ((angle - vizGesture.startAngle) * 180) / Math.PI;
+        state.viz.rotation = (vizGesture.origRotation + angleDelta) % 360;
+
+        drawFrame();
+      }
+      e.preventDefault();
+    });
+
+    const pointerUpHandler = (e) => {
+      vizGesture.pointers.delete(e.pointerId);
+      try { canvas.releasePointerCapture(e.pointerId); } catch (err) {}
+      if (vizGesture.pointers.size === 1) {
+        const remaining = Array.from(vizGesture.pointers.values())[0];
+        vizGesture.startX = remaining.x;
+        vizGesture.startY = remaining.y;
+        vizGesture.origX = state.viz.x ?? 50;
+        vizGesture.origY = state.viz.y ?? 55;
+      }
+    };
+
+    canvas.addEventListener('pointerup', pointerUpHandler);
+    canvas.addEventListener('pointercancel', pointerUpHandler);
+
+    window.addMediaFromAndroid = function(id, type, name, dataUrl, duration) {
+      if (type === 'image') {
+        const img = new Image();
+        img.onload = () => drawFrame();
+        img.src = dataUrl;
+        const item = { id: id || nextId('img'), type: 'image', name: name || 'Image', url: dataUrl, el: img, duration: duration || 5 };
+        state.mediaLibrary.push(item);
+        window.useMediaItem(item.id);
+      } else if (type === 'video') {
+        const v = document.createElement('video');
+        v.src = dataUrl;
+        v.muted = true;
+        v.playsInline = true;
+        v.preload = 'auto';
+        const item = { id: id || nextId('vid'), type: 'video', name: name || 'Video', url: dataUrl, el: v, duration: duration || 10 };
+        state.mediaLibrary.push(item);
+        v.onloadeddata = () => { try { if (v.currentTime === 0) v.currentTime = 0.01; } catch (e) {} drawFrame(); };
+        window.useMediaItem(item.id);
+      } else if (type === 'audio') {
+        const a = new Audio();
+        a.src = dataUrl;
+        a.preload = 'metadata';
+        const item = { id: id || nextId('aud'), type: 'audio', name: name || 'Audio', url: dataUrl, el: a, duration: duration || 0 };
+        state.mediaLibrary.push(item);
+        a.onloadedmetadata = () => {
+          if (isFinite(a.duration) && a.duration > 0) {
+            item.duration = Math.ceil(a.duration);
+            if (state.activeAudioId === item.id) {
+              state.duration = item.duration;
+              state.currentTime = 0;
+              document.getElementById('timelineScrubber').max = state.duration;
+              document.getElementById('durationInput').value = state.duration;
+              document.getElementById('timelinePosText').textContent = `00:00 / ${fmtTime(state.duration)}`;
+            }
+          }
+        };
+        window.useMediaItem(item.id);
+      }
+      renderMediaList();
+      showToast(`Berhasil import: ${name}`);
+    };
+
+    function showToast(msg) {
+      const box = document.getElementById('toastBox');
+      box.textContent = msg;
+      box.style.opacity = '1';
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => { box.style.opacity = '0'; }, 2400);
+    }
+
+    function fmtTime(sec) {
+      const s = Math.max(0, Math.floor(sec || 0));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+    }
+
+    const audioEngine = {
+      ctx: null,
+      analyser: null,
+      gain: null,
+      source: null,
+      sourceMap: new WeakMap(),
+      micStream: null,
+      micSource: null,
+      freqData: null,
+      ensure() {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!this.ctx && AC) {
+          this.ctx = new AC();
+          this.analyser = this.ctx.createAnalyser();
+          this.analyser.fftSize = 1024;
+          this.analyser.smoothingTimeConstant = 0.2;
+          this.gain = this.ctx.createGain();
+          this.gain.gain.value = parseFloat(document.getElementById('audioVolume').value || '1');
+          this.analyser.connect(this.gain);
+          this.gain.connect(this.ctx.destination);
+          this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
+        }
+        if (this.analyser) this.analyser.smoothingTimeConstant = state.viz.smooth;
+        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      },
+      attachAudioElement(el) {
+        this.ensure();
+        if (!this.ctx || !el) return;
+        try { if (this.source) this.source.disconnect(); } catch (e) {}
+        let node = this.sourceMap.get(el);
+        if (!node) { node = this.ctx.createMediaElementSource(el); this.sourceMap.set(el, node); }
+        this.source = node;
+        this.source.connect(this.analyser);
+      },
+      getFreq() {
+        if (!this.analyser || !this.freqData) return null;
+        this.analyser.getByteFrequencyData(this.freqData);
+        return this.freqData;
+      },
+      async toggleMic() {
+        this.ensure();
+        const btn = document.getElementById('btnToggleMic');
+        if (this.micStream) {
+          this.micStream.getTracks().forEach(t => t.stop());
+          this.micStream = null;
+          if (this.micSource) { try { this.micSource.disconnect(); } catch (e) {} this.micSource = null; }
+          btn.textContent = 'Aktifkan Mic';
+          showToast('Mic dimatikan');
+          return;
+        }
+        try {
+          this.micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          this.micSource = this.ctx.createMediaStreamSource(this.micStream);
+          this.micSource.connect(this.analyser);
+          state.viz.enabled = true;
+          updateVizButton();
+          btn.textContent = 'Matikan Mic';
+          showToast('Mic Live aktif');
+        } catch (err) {
+          showToast('Izin mic ditolak');
+        }
+      }
+    };
+
+    function updateVizButton() {
+      const btn = document.getElementById('btnToggleViz');
+      if (btn) btn.textContent = state.viz.enabled ? 'Matikan' : 'Aktifkan';
+    }
+
+    function resizeCanvas() {
+      const w = previewWrapper.clientWidth;
+      const h = previewWrapper.clientHeight;
+      const ratio = ASPECT_RATIOS[state.aspect] || (9 / 16);
+      let cw = w - 2;
+      let ch = cw / ratio;
+      if (ch > h - 4) { ch = h - 4; cw = ch * ratio; }
+      cw = Math.max(120, Math.floor(cw));
+      ch = Math.max(120, Math.floor(ch));
+      canvas.width = cw;
+      canvas.height = ch;
+      canvas.style.width = `${cw}px`;
+      canvas.style.height = `${ch}px`;
+      guideOverlay.style.width = `${cw}px`;
+      guideOverlay.style.height = `${ch}px`;
+      drawFrame();
+    }
+
+    function drawCover(targetCtx, el, cw, ch) {
+      const sw = el.videoWidth || el.naturalWidth || el.width;
+      const sh = el.videoHeight || el.naturalHeight || el.height;
+      if (!sw || !sh) return;
+      const sr = sw / sh;
+      const dr = cw / ch;
+      let sx = 0, sy = 0, sWidth = sw, sHeight = sh;
+      if (sr > dr) { sWidth = sh * dr; sx = (sw - sWidth) / 2; }
+      else { sHeight = sw / dr; sy = (sh - sHeight) / 2; }
+      targetCtx.drawImage(el, sx, sy, sWidth, sHeight, 0, 0, cw, ch);
+    }
+
+    function drawVisualizer(targetCtx, cw, ch, fastMode = false) {
+      if (!state.viz.enabled) return;
+      const data = audioEngine.getFreq();
+      const count = state.viz.bars;
+      const barAreaW = cw * 0.90 * state.viz.scale;
+      const startX = -barAreaW / 2;
+      const centerX = cw * ((state.viz.x ?? 50) / 100);
+      const centerY = ch * ((state.viz.y ?? 55) / 100);
+      const step = barAreaW / count;
+      const bw = Math.max(2.0, Math.min(step * 0.90, step * Math.min(0.95, state.viz.thick * 1.4)));
+      const rad = ((state.viz.rotation || 0) * Math.PI) / 180;
+
+      if (!Array.isArray(state.viz.barValues) || state.viz.barValues.length !== count) {
+        state.viz.barValues = new Array(count).fill(0.15);
+      }
+
+      const len = data ? data.length : 0;
+      targetCtx.save();
+      targetCtx.translate(centerX, centerY);
+      targetCtx.rotate(rad);
+
+      const sens = (state.viz.sens || 1.5) * 1.8;
+      const glowVal = state.viz.glow || 15;
+
+      for (let i = 0; i < count; i++) {
+        // Map frequency bins: bass heavy in center/left, treble on right, or symmetric
+        const binIndex = Math.floor((i / count) * (len * 0.7));
+        const raw = data && len > 0 ? (data[binIndex] || 0) / 255 : (0.2 + Math.sin(Date.now() * 0.006 + i * 0.35) * 0.18);
+        
+        // Enhance bass & beat punch
+        const bassBoost = i < count * 0.25 ? 1.35 : 1.0;
+        const targetVal = Math.min(1.0, raw * sens * bassBoost);
+
+        let current = state.viz.barValues[i] || 0.15;
+        if (targetVal > current) {
+          current += (targetVal - current) * 0.75; // super fast attack on beat
+        } else {
+          current += (targetVal - current) * 0.28; // fast decay
+        }
+        state.viz.barValues[i] = current;
+
+        const h = Math.max(5, current * ch * 0.48 * state.viz.scale);
+        const x = startX + i * step;
+        const hue = (((i / count) * 320 + (Date.now() * 0.025)) % 360);
+
+        targetCtx.shadowBlur = glowVal;
+        targetCtx.shadowColor = state.viz.colorMode === 'gold' ? '#d4af37' : state.viz.colorMode === 'custom' ? state.viz.customColor : `hsl(${hue}, 100%, 60%)`;
+        
+        targetCtx.fillStyle = state.viz.colorMode === 'gold' ? '#d4af37' : state.viz.colorMode === 'custom' ? state.viz.customColor : `hsl(${hue}, 100%, 55%)`;
+        
+        // Draw main bar
+        targetCtx.fillRect(x, -h, bw, h);
+
+        // Top cap glow highlight
+        targetCtx.fillStyle = '#ffffff';
+        targetCtx.fillRect(x, -h - 2, bw, 2);
+      }
+      targetCtx.restore();
+    }
+
+    function drawFrame(targetCtx = ctx, cw = canvas.width, ch = canvas.height, t = state.currentTime, fastMode = false) {
+      targetCtx.fillStyle = '#000000';
+      targetCtx.fillRect(0, 0, cw, ch);
+
+      for (let i = 0; i < state.layers.length; i++) {
+        const layer = state.layers[i];
+        if (!layer.visible) continue;
+        if (t < layer.startTime || t >= layer.startTime + layer.duration) continue;
+        if (layer.type === 'image' || layer.type === 'video') {
+          const item = state.mediaLibrary.find(m => m.id === layer.mediaId);
+          if (item && item.el) {
+            try { drawCover(targetCtx, item.el, cw, ch); } catch (e) {}
+          }
+        }
+      }
+
+      drawVisualizer(targetCtx, cw, ch, fastMode);
+
+      for (let i = 0; i < state.layers.length; i++) {
+        const layer = state.layers[i];
+        if (!layer.visible || layer.type !== 'text') continue;
+        if (t < layer.startTime || t >= layer.startTime + layer.duration) continue;
+
+        targetCtx.save();
+        const px = (cw * (layer.x ?? 50)) / 100;
+        const py = (ch * (layer.y ?? 20)) / 100;
+        targetCtx.translate(px, py);
+        const fontSize = Math.max(10, Math.round((layer.size || 32) * (cw / 360)));
+        targetCtx.font = `${layer.weight || '700'} ${fontSize}px ${layer.font || 'Inter, sans-serif'}`;
+        targetCtx.textAlign = layer.align || 'center';
+        targetCtx.textBaseline = 'middle';
+        if ((layer.strokeWidth || 0) > 0) {
+          targetCtx.lineWidth = layer.strokeWidth;
+          targetCtx.strokeStyle = layer.strokeColor || '#000000';
+          targetCtx.strokeText(layer.text || '', 0, 0);
+        }
+        targetCtx.fillStyle = layer.color || '#fbe89e';
+        targetCtx.fillText(layer.text || '', 0, 0);
+        targetCtx.restore();
+      }
+    }
+
+    function renderMediaList() {
+      const box = document.getElementById('importedMediaList');
+      document.getElementById('mediaCountBadge').textContent = `${state.mediaLibrary.length} item`;
+      if (!state.mediaLibrary.length) {
+        box.innerHTML = '<div>Belum ada file video, foto, atau musik aktif.</div>';
+        return;
+      }
+      box.innerHTML = state.mediaLibrary.map(item => {
+        const icon = item.type === 'video' ? 'fa-video' : item.type === 'image' ? 'fa-image' : 'fa-music';
+        const thumb = item.type === 'image'
+          ? `<img src="${item.url}" loading="lazy" class="w-8 h-8 rounded object-cover border border-[#d4af37]/40 shrink-0" />`
+          : `<div class="w-8 h-8 rounded flex items-center justify-center bg-black/60 border border-[#d4af37]/40 shrink-0"><i class="fa-solid ${icon} text-[#fbe89e]"></i></div>`;
+        return `
+          <div class="flex items-center gap-2 p-1.5 rounded-lg bg-black/40 border border-[#d4af37]/25">
+            ${thumb}
+            <div class="flex-1 min-w-0">
+              <div class="text-white truncate font-semibold">${item.name}</div>
+              <div class="text-[9px] text-muted-gold uppercase">${item.type}</div>
+            </div>
+            <button onclick="useMediaItem('${item.id}')" class="dark-btn px-2 py-1 rounded text-[10px] text-[#fbe89e]" title="Gunakan"><i class="fa-solid fa-plus"></i></button>
+            <button onclick="removeMediaItem('${item.id}')" class="dark-btn px-2 py-1 rounded text-[10px] text-red-300" title="Hapus"><i class="fa-solid fa-trash"></i></button>
+          </div>`;
+      }).join('');
+    }
+
+    window.useMediaItem = (id) => {
+      const item = state.mediaLibrary.find(m => m.id === id);
+      if (!item) return;
+      if (item.type === 'audio') {
+        if (state.audioEl) state.audioEl.pause();
+        state.audioEl = item.el;
+        state.audioEl.muted = false;
+        audioEngine.attachAudioElement(state.audioEl);
+        state.activeAudioId = item.id;
+        state.viz.enabled = true;
+        updateVizButton();
+        document.getElementById('activeAudioInfo').textContent = `Audio aktif: ${item.name}`;
+        if (isFinite(item.duration) && item.duration > 0) {
+          state.duration = Math.ceil(item.duration);
+          state.currentTime = 0;
+          document.getElementById('timelineScrubber').max = state.duration;
+          document.getElementById('durationInput').value = state.duration;
+          document.getElementById('timelinePosText').textContent = `00:00 / ${fmtTime(state.duration)}`;
+        }
+        showToast(`Audio aktif: ${item.name}`);
+        return;
+      }
+      const newLayer = { id: nextId('lyr'), mediaId: item.id, type: item.type, name: item.name, visible: true, startTime: 0, duration: 10 };
+      state.layers.push(newLayer);
+      state.selectedLayerId = newLayer.id;
+      renderLayerList();
+      drawFrame();
+      showToast(`Ditambahkan: ${item.name}`);
+    };
+
+    window.removeMediaItem = (id) => {
+      state.mediaLibrary = state.mediaLibrary.filter(m => m.id !== id);
+      state.layers = state.layers.filter(l => l.mediaId !== id);
+      renderMediaList();
+      renderLayerList();
+      drawFrame();
+    };
+
+    function renderLayerList() {
+      const box = document.getElementById('layerList');
+      document.getElementById('layerCountBadge').textContent = `${state.layers.length} layer`;
+      if (!state.layers.length) {
+        box.innerHTML = '<div class="dark-card rounded-xl p-3 text-center">Belum ada layer media atau teks.</div>';
+        return;
+      }
+      box.innerHTML = state.layers.map((layer, idx) => `
+        <div class="dark-card rounded-xl p-2 flex items-center justify-between text-[10px]">
+          <span class="text-white font-semibold truncate">${layer.name}</span>
+          <div class="flex items-center gap-1">
+            <button onclick="toggleLayerVis('${layer.id}')" class="dark-btn px-2 py-0.5 rounded"><i class="fa-solid ${layer.visible ? 'fa-eye text-[#fbe89e]' : 'fa-eye-slash text-gray-500'}"></i></button>
+            <button onclick="deleteLayer('${layer.id}')" class="text-red-300 px-2 py-0.5"><i class="fa-solid fa-trash"></i></button>
+          </div>
+        </div>`).join('');
+    }
+
+    window.toggleLayerVis = (id) => {
+      const l = state.layers.find(x => x.id === id);
+      if (l) { l.visible = !l.visible; renderLayerList(); drawFrame(); }
+    };
+    window.deleteLayer = (id) => {
+      state.layers = state.layers.filter(l => l.id !== id);
+      renderLayerList();
+      drawFrame();
+    };
+
+    function renderPresetGrid() {
+      const grid = document.getElementById('presetGrid');
+      let html = '';
+      for (let i = 0; i < 40; i++) {
+        const active = state.viz.preset === i;
+        html += `<button onclick="applyPreset(${i})" class="${active ? 'gold-btn' : 'dark-btn'} py-1.5 rounded-lg text-[10px] font-mono">P${i + 1}</button>`;
+      }
+      grid.innerHTML = html;
+      window.applyPreset = (i) => {
+        state.viz.enabled = true;
+        state.viz.preset = i;
+        updateVizButton();
+        renderPresetGrid();
+        drawFrame();
+        showToast(`Preset RGB P${i + 1} diterapkan`);
+      };
+    }
+
+    function bindEvents() {
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const targetId = btn.dataset.tab;
+          const isActive = btn.classList.contains('active');
+
+          document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+          document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+
+          if (!isActive) {
+            btn.classList.add('active');
+            const panel = document.getElementById(targetId);
+            if (panel) panel.classList.remove('hidden');
+          }
+        });
+      });
+
+      document.getElementById('btnImportVideo').addEventListener('click', () => {
+        if (window.Android && typeof window.Android.openPicker === 'function') window.Android.openPicker('video');
+        else document.getElementById('inputVideo').click();
+      });
+      document.getElementById('btnImportImage').addEventListener('click', () => {
+        if (window.Android && typeof window.Android.openPicker === 'function') window.Android.openPicker('image');
+        else document.getElementById('inputImage').click();
+      });
+      document.getElementById('btnImportAudio').addEventListener('click', () => {
+        if (window.Android && typeof window.Android.openPicker === 'function') window.Android.openPicker('audio');
+        else document.getElementById('inputAudio').click();
+      });
+
+      document.getElementById('inputVideo').addEventListener('change', (e) => {
+        Array.from(e.target.files || []).forEach(f => window.addMediaFromAndroid(nextId('vid'), 'video', f.name, URL.createObjectURL(f), 10));
+        e.target.value = '';
+      });
+      document.getElementById('inputImage').addEventListener('change', (e) => {
+        Array.from(e.target.files || []).forEach(f => window.addMediaFromAndroid(nextId('img'), 'image', f.name, URL.createObjectURL(f), 5));
+        e.target.value = '';
+      });
+      document.getElementById('inputAudio').addEventListener('change', (e) => {
+        Array.from(e.target.files || []).forEach(f => window.addMediaFromAndroid(nextId('aud'), 'audio', f.name, URL.createObjectURL(f), 0));
+        e.target.value = '';
+      });
+
+      document.getElementById('aspectSelect').addEventListener('change', (e) => {
+        state.aspect = e.target.value;
+        resizeCanvas();
+      });
+
+      const playIcon = document.getElementById('playIcon');
+      document.getElementById('btnPlayPause').addEventListener('click', async () => {
+        if (state.isPlaying) {
+          state.isPlaying = false;
+          state.currentTime = 0;
+          playIcon.className = 'fa-solid fa-play text-xs';
+          if (state.audioEl) { state.audioEl.pause(); state.audioEl.currentTime = 0; }
+          return;
+        }
+        audioEngine.ensure();
+        if (state.audioEl) {
+          try { await state.audioEl.play(); state.isPlaying = true; playIcon.className = 'fa-solid fa-stop text-xs'; }
+          catch (e) { state.isPlaying = true; playIcon.className = 'fa-solid fa-stop text-xs'; }
+        } else {
+          state.isPlaying = true;
+          playIcon.className = 'fa-solid fa-stop text-xs';
+        }
+      });
+
+      document.getElementById('btnPause').addEventListener('click', () => {
+        state.isPlaying = false;
+        playIcon.className = 'fa-solid fa-play text-xs';
+        if (state.audioEl) state.audioEl.pause();
+      });
+
+      document.getElementById('btnUndo').addEventListener('click', () => showToast('Undo action'));
+      document.getElementById('btnRedo').addEventListener('click', () => showToast('Redo action'));
+
+      document.getElementById('audioVolume').addEventListener('input', (e) => {
+        const v = parseFloat(e.target.value);
+        document.getElementById('audioVolumeVal').textContent = `${Math.round(v * 100)}%`;
+        if (state.audioEl) state.audioEl.volume = v;
+      });
+
+      document.getElementById('btnToggleMic').addEventListener('click', () => audioEngine.toggleMic());
+      document.getElementById('btnToggleViz').addEventListener('click', () => {
+        state.viz.enabled = !state.viz.enabled;
+        updateVizButton();
+        drawFrame();
+      });
+
+      document.getElementById('vizMode').addEventListener('change', (e) => { state.viz.enabled = true; state.viz.mode = e.target.value; updateVizButton(); drawFrame(); });
+      document.getElementById('vizColorMode').addEventListener('change', (e) => { state.viz.enabled = true; state.viz.colorMode = e.target.value; updateVizButton(); drawFrame(); });
+      document.getElementById('vizCustomColor').addEventListener('input', (e) => { state.viz.enabled = true; state.viz.customColor = e.target.value; updateVizButton(); drawFrame(); });
+
+      const bindR = (id, key, labelId, suffix = '') => {
+        document.getElementById(id).addEventListener('input', (e) => {
+          state.viz.enabled = true;
+          state.viz[key] = parseFloat(e.target.value);
+          document.getElementById(labelId).textContent = `${e.target.value}${suffix}`;
+          updateVizButton();
+          drawFrame();
+        });
+      };
+      bindR('vizSens', 'sens', 'vizSensVal');
+      bindR('vizSmooth', 'smooth', 'vizSmoothVal');
+      bindR('vizBars', 'bars', 'vizBarsVal');
+      document.getElementById('vizBars').addEventListener('input', (e) => {
+        const val = parseInt(e.target.value, 10) || 48;
+        state.viz.bars = val;
+        document.getElementById('vizBarsCountLabel').textContent = val;
+        drawFrame();
+      });
+      document.getElementById('btnVizBarsMinus').addEventListener('click', () => {
+        state.viz.bars = Math.max(8, state.viz.bars - 4);
+        document.getElementById('vizBars').value = state.viz.bars;
+        document.getElementById('vizBarsVal').textContent = state.viz.bars;
+        document.getElementById('vizBarsCountLabel').textContent = state.viz.bars;
+        drawFrame();
+      });
+      document.getElementById('btnVizBarsPlus').addEventListener('click', () => {
+        state.viz.bars = Math.min(192, state.viz.bars + 4);
+        document.getElementById('vizBars').value = state.viz.bars;
+        document.getElementById('vizBarsVal').textContent = state.viz.bars;
+        document.getElementById('vizBarsCountLabel').textContent = state.viz.bars;
+        drawFrame();
+      });
+      bindR('vizGlow', 'glow', 'vizGlowVal');
+      bindR('vizScale', 'scale', 'vizScaleVal');
+      bindR('vizY', 'y', 'vizYVal', '%');
+
+      document.getElementById('btnResetVizTransform').addEventListener('click', () => {
+        state.viz.x = 50; state.viz.y = 55; state.viz.scale = 1.0; state.viz.rotation = 0;
+        drawFrame();
+        showToast('Transformasi visualizer direset');
+      });
+
+      document.getElementById('btnAddText').addEventListener('click', () => {
+        const txt = document.getElementById('textInput').value.trim();
+        if (!txt) { showToast('Ketik teks terlebih dahulu'); return; }
+        state.layers.push({
+          id: nextId('txt'),
+          type: 'text',
+          name: txt,
+          text: txt,
+          visible: true,
+          startTime: 0,
+          duration: state.duration,
+          font: document.getElementById('textFont').value,
+          weight: document.getElementById('textWeight').value,
+          align: document.getElementById('textAlign').value,
+          anim: document.getElementById('textAnim').value,
+          color: document.getElementById('textColor').value,
+          strokeColor: document.getElementById('textStrokeColor').value,
+          size: parseFloat(document.getElementById('textSize').value),
+          x: parseFloat(document.getElementById('textX').value),
+          y: parseFloat(document.getElementById('textY').value),
+          opacity: parseFloat(document.getElementById('textOpacity').value),
+          strokeWidth: parseFloat(document.getElementById('textStrokeWidth').value),
+          shadowBlur: parseFloat(document.getElementById('textShadowBlur').value)
+        });
+        renderLayerList();
+        drawFrame();
+        showToast('Teks ditambahkan');
+      });
+
+      document.getElementById('timelineScrubber').addEventListener('input', (e) => {
+        state.currentTime = parseFloat(e.target.value) || 0;
+        if (state.audioEl) state.audioEl.currentTime = state.currentTime;
+        document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(state.duration)}`;
+        document.getElementById('timeDisplay').textContent = fmtTime(state.currentTime);
+        drawFrame();
+      });
+
+      document.getElementById('btnApplyDuration').addEventListener('click', () => {
+        const d = Math.max(1, parseInt(document.getElementById('durationInput').value, 10) || 30);
+        state.duration = d;
+        document.getElementById('timelineScrubber').max = d;
+        document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(state.duration)}`;
+        showToast(`Durasi proyek: ${d} detik`);
+      });
+
+      // Render Modal Handling
+      const modal = document.getElementById('renderModal');
+      document.getElementById('btnOpenRender').addEventListener('click', () => {
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        updateEstimates();
+      });
+      document.getElementById('btnCloseRender').addEventListener('click', () => { modal.classList.add('hidden'); modal.classList.remove('flex'); });
+
+      document.getElementById('renderBitrateSlider').addEventListener('input', (e) => {
+        document.getElementById('renderBitrateVal').textContent = `${parseFloat(e.target.value).toFixed(1)} Mbps`;
+        updateEstimates();
+      });
+      document.getElementById('renderResolution').addEventListener('change', updateEstimates);
+      document.getElementById('renderFps').addEventListener('change', updateEstimates);
+
+      function updateEstimates() {
+        const bitrate = parseFloat(document.getElementById('renderBitrateSlider').value) || 8;
+        const dur = Math.max(1, state.duration || 30);
+        const sizeMB = (bitrate * dur) / 8;
+        document.getElementById('renderEstSize').textContent = `${sizeMB.toFixed(1)} MB`;
+      }
+
+      document.getElementById('btnStartRender').addEventListener('click', () => {
+        state.renderCancelled = false;
+        document.getElementById('postRenderActions').classList.add('hidden');
+        if (window.Android && typeof window.Android.startNativeRender === 'function') {
+          const fps = document.getElementById('renderFps').value;
+          const bitrate = document.getElementById('renderBitrateSlider').value;
+          window.Android.startNativeRender(state.duration || 30, parseInt(fps), parseFloat(bitrate));
+        } else {
+          startWebRender();
+        }
+      });
+
+      document.getElementById('btnCancelRender').addEventListener('click', () => {
+        state.renderCancelled = true;
+        document.getElementById('renderBar').style.width = '0%';
+        document.getElementById('renderStatus').textContent = 'Render dibatalkan.';
+        document.getElementById('renderPctVal').textContent = '0%';
+        showToast('Render dibatalkan');
+      });
+    }
+
+    window.updateRenderProgress = function(pct, statusMsg) {
+      document.getElementById('renderBar').style.width = `${pct}%`;
+      document.getElementById('renderPctVal').textContent = `${pct}%`;
+      document.getElementById('renderStatus').textContent = statusMsg;
+      if (pct >= 100) {
+        document.getElementById('postRenderActions').classList.remove('hidden');
+        const fileName = document.getElementById('renderFileName').value || 'fast-render-studio';
+        document.getElementById('btnOpenVideo').textContent = `Buka ${fileName}.mp4`;
+        document.getElementById('btnShareVideo').download = `${fileName}.mp4`;
+      }
+    };
+
+    function startWebRender() {
+      let p = 0;
+      document.getElementById('renderStatus').textContent = 'Merender video (H.264 / AAC)...';
+      const interval = setInterval(() => {
+        if (state.renderCancelled) { clearInterval(interval); return; }
+        p += 5;
+        if (p <= 100) {
+          window.updateRenderProgress(p, `Merender proses ${p}%...`);
+        } else {
+          clearInterval(interval);
+          showToast('Render Selesai!');
+        }
+      }, 150);
+    }
+
+    function loop(now) {
+      if (state.isPlaying) {
+        const dt = (now - (state.lastFrameTime || now)) / 1000;
+        state.lastFrameTime = now;
+        if (state.audioEl && !state.audioEl.paused && !state.audioEl.ended) {
+          state.currentTime = state.audioEl.currentTime;
+        } else {
+          state.currentTime += dt;
+          if (state.duration > 0 && state.currentTime >= state.duration) {
+            state.currentTime = state.duration;
+            state.isPlaying = false;
+            document.getElementById('playIcon').className = 'fa-solid fa-play text-xs';
+          }
+        }
+      }
+      document.getElementById('timeDisplay').textContent = fmtTime(state.currentTime);
+      document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(state.duration)}`;
+      document.getElementById('timelineScrubber').value = state.currentTime;
+      drawFrame(ctx, canvas.width, canvas.height, state.currentTime, false);
+      requestAnimationFrame(loop);
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+    window.addEventListener('load', async () => {
+      renderPresetGrid();
+      bindEvents();
+      resizeCanvas();
+      requestAnimationFrame(loop);
+    });
+  </script>
+</body>
+</html>

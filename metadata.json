@@ -1,0 +1,6 @@
+{
+  "name": "Fast Render Studio",
+  "description": "Luxury Gold Studio Professional RGB Audio Visualizer & Video Editor with Android Native Integration",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
