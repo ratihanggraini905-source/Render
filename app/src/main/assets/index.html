@@ -453,11 +453,11 @@
 
       <div class="dark-card rounded-xl p-2.5 space-y-2 text-[10px]">
         <div class="flex items-center justify-between"><span class="font-semibold text-white">Overlay Visualizer • 4 Elemen</span><button id="btnClearVizOverlay" type="button" class="dark-btn px-2 py-1 rounded-lg text-[9px] text-[#fbe89e]">Nonaktif</button></div>
-        <div class="grid grid-cols-2 gap-2">
-          <button type="button" class="viz-overlay-pick dark-btn rounded-lg p-1.5 text-left border border-transparent" data-overlay="1"><span class="block h-10 rounded mb-1 overflow-hidden" style="background:radial-gradient(ellipse at center,#050505 0 17%,transparent 18%),repeating-conic-gradient(from 0deg,#08d9bd 0deg 1deg,#080808 1.4deg 2.4deg,#8b00ff 2.8deg 3.2deg,#080808 3.6deg 4.4deg);"></span><span class="font-semibold">01 • Radial Rainbow</span></button>
-          <button type="button" class="viz-overlay-pick dark-btn rounded-lg p-1.5 text-left border border-transparent" data-overlay="2"><span class="block h-10 rounded mb-1" style="background:repeating-linear-gradient(90deg,transparent 0 7px,#ff00d9 7px 15px,transparent 15px 19px),linear-gradient(0deg,#111 0 35%,#f0d900 36%,#ff5a00 60%,#00e83a 100%);"></span><span class="font-semibold">02 • LED Blocks</span></button>
-          <button type="button" class="viz-overlay-pick dark-btn rounded-lg p-1.5 text-left border border-transparent" data-overlay="3"><span class="block h-10 rounded mb-1" style="background:repeating-linear-gradient(90deg,transparent 0 4px,#00e7ff 4px 8px,transparent 8px 11px),linear-gradient(90deg,#ff3b00,#ffea00,#00ee55,#00dfff,#8a39ff);"></span><span class="font-semibold">03 • RGB Spectrum</span></button>
-          <button type="button" class="viz-overlay-pick dark-btn rounded-lg p-1.5 text-left border border-transparent" data-overlay="4"><span class="block h-10 rounded mb-1" style="background:radial-gradient(ellipse at 50% 90%,#f0aaff 0 12%,#a72aff 35%,transparent 72%),linear-gradient(#08031b,#02020a);"></span><span class="font-semibold">04 • Purple Pixel</span></button>
+        <div class="grid grid-cols-5 gap-1.5" id="vizOverlayGrid">
+          <button type="button" class="viz-overlay-pick dark-btn py-2 rounded-lg text-[10px] font-semibold" data-overlay="1" aria-pressed="false">01</button>
+          <button type="button" class="viz-overlay-pick dark-btn py-2 rounded-lg text-[10px] font-semibold" data-overlay="2" aria-pressed="false">02</button>
+          <button type="button" class="viz-overlay-pick dark-btn py-2 rounded-lg text-[10px] font-semibold" data-overlay="3" aria-pressed="false">03</button>
+          <button type="button" class="viz-overlay-pick dark-btn py-2 rounded-lg text-[10px] font-semibold" data-overlay="4" aria-pressed="false">04</button>
         </div>
         <div class="text-[9px] text-muted-gold">Pilih satu elemen untuk ditumpuk di atas visualizer utama. Posisi dan skala mengikuti kontrol visualizer.</div>
       </div>
@@ -1456,13 +1456,22 @@
       document.querySelectorAll('.viz-overlay-pick').forEach((button) => {
         button.addEventListener('click', () => {
           pushHistory(); state.viz.enabled = true; state.viz.overlayMode = Number(button.dataset.overlay) || 0;
-          document.querySelectorAll('.viz-overlay-pick').forEach(b => { b.style.borderColor = b === button ? '#d4af37' : 'transparent'; });
+          document.querySelectorAll('.viz-overlay-pick').forEach(b => {
+            const active = b === button;
+            b.classList.toggle('gold-btn', active);
+            b.classList.toggle('dark-btn', !active);
+            b.setAttribute('aria-pressed', String(active));
+          });
           updateVizButton(); drawFrame();
         });
       });
       document.getElementById('btnClearVizOverlay').addEventListener('click', () => {
         pushHistory(); state.viz.overlayMode = 0;
-        document.querySelectorAll('.viz-overlay-pick').forEach(b => { b.style.borderColor = 'transparent'; });
+        document.querySelectorAll('.viz-overlay-pick').forEach(b => {
+          b.classList.remove('gold-btn');
+          b.classList.add('dark-btn');
+          b.setAttribute('aria-pressed', 'false');
+        });
         drawFrame();
       });
       document.getElementById('vizColorMode').addEventListener('change', (e) => { pushHistory(); state.viz.enabled = true; state.viz.colorMode = e.target.value; updateVizButton(); drawFrame(); });
