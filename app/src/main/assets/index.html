@@ -1917,6 +1917,8 @@
       const quality = document.getElementById('renderVideoQuality').value;
       const qualityBitrate = ({low:3,medium:5,high:8,ultra:16})[quality] || 8;
       const bitrate = Math.max(1, Math.min(20, parseFloat(document.getElementById('renderBitrateSlider').value) || qualityBitrate));
+      const audioBitrateKbps = Math.max(64, Math.min(320, parseInt(document.getElementById('renderAudioQuality').value, 10) || 192));
+      const audioGain = Math.max(0, Math.min(1, parseFloat(document.getElementById('audioVolume').value) || 0));
       const oldSize = { width: canvas.width, height: canvas.height };
       const ratio = ASPECT_RATIOS[aspect] || (9 / 16);
       const maxWidth = Math.max(2, Math.min(3840, Number(codecCaps && codecCaps.maxWidth) || 3840));
@@ -1952,7 +1954,7 @@
         await waitForNativeCallback('finishNativeRender');
         bar.style.width = '100%'; pct.textContent = '100%';
         status.textContent = 'Render native selesai. MP4 disimpan di Movies/FastRenderStudio.';
-        post.classList.remove('hidden'); showToast('MP4 native berhasil disimpan ke Galeri.');
+        showToast('MP4 native berhasil disimpan ke Galeri.');
       } catch (error) {
         if (window.Android && typeof window.Android.cancelNativeRender === 'function') { try { window.Android.cancelNativeRender(); } catch (_) {} }
         status.textContent = state.renderCancelled ? 'Ekspor dibatalkan.' : 'Render native gagal: ' + (error.message || error);
