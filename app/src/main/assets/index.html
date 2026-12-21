@@ -1443,20 +1443,100 @@
           if (Number.isFinite(item.el.duration)) item.el.currentTime = Math.min(state.currentTime, Math.max(0, item.el.duration - 0.05));
         });
         document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(state.duration)}`;
-        state.mediaLibrary.filter(item => item.type === 'video' && item.el).forEach(item => {
-        const video = item.el;
-        if (state.isPlaying) {
-          if (Number.isFinite(video.duration) && video.duration > 0) {
-            const target = Math.min(state.currentTime, Math.max(0, video.duration - 0.05));
-            if (Math.abs(video.currentTime - target) > 0.35) video.currentTime = target;
-          }
-          if (video.paused && !video.ended) video.play().catch(() => {});
-        } else if (!video.paused) {
-          video.pause();
+        document.getElementById('timeDisplay').textContent = fmtTime(state.currentTime);
+        drawFrame();
+      });
+
+      document.getElementById('btnApplyDuration').addEventListener('click', () => {
+        const d = Math.max(1, parseInt(document.getElementById('durationInput').value, 10) || 30);
+        state.duration = d;
+        document.getElementById('timelineScrubber').max = d;
+        document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(state.duration)}`;
+        showToast(`Durasi proyek: ${d} detik`);
+      });
+
+      // Render Modal Handling
+      const modal = document.getElementById('renderModal');
+      document.getElementById('btnOpenRender').addEventListener('click', () => {
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        updateEstimates();
+      });
+      document.getElementById('btnCloseRender').addEventListener('click', () => { modal.classList.add('hidden'); modal.classList.remove('flex'); });
+
+      document.getElementById('renderBitrateSlider').addEventListener('input', (e) => {
+        document.getElementById('renderBitrateVal').textContent = `${parseFloat(e.target.value).toFixed(1)} Mbps`;
+        updateEstimates();
+      });
+      document.getElementById('renderResolution').addEventListener('change', updateEstimates);
+      document.getElementById('renderFps').addEventListener('change', updateEstimates);
+
+      function updateEstimates() {
+        const bitrate = parseFloat(document.getElementById('renderBitrateSlider').value) || 8;
+        const dur = Math.max(1, state.duration || 30);
+        const sizeMB = (bitrate * dur) / 8;
+        document.getElementById('renderEstSize').textContent = `${sizeMB.toFixed(1)} MB`;
+      }
+
+      document.getElementById('btnStartRender').addEventListener('click', () => {
+        state.renderCancelled = false;
+        document.getElementById('postRenderActions').classList.add('hidden');
+        if (window.Android && typeof window.Android.startNativeRender === 'function') {
+          const fps = document.getElementById('renderFps').value;
+          const bitrate = document.getElementById('renderBitrateSlider').value;
+          window.Android.startNativeRender(state.duration || 30, parseInt(fps), parseFloat(bitrate));
+        } else {
+          startWebRender();
         }
       });
+
+      document.getElementById('btnCancelRender').addEventListener('click', () => {
+        state.renderCancelled = true;
+        document.getElementById('renderBar').style.width = '0%';
+        document.getElementById('renderStatus').textContent = 'Render dibatalkan.';
+        document.getElementById('renderPctVal').textContent = '0%';
+        showToast('Render dibatalkan');
+      });
+    }
+
+    window.updateRenderProgress = function(pct, statusMsg) {
+      document.getElementById('renderBar').style.width = `${pct}%`;
+      document.getElementById('renderPctVal').textContent = `${pct}%`;
+      document.getElementById('renderStatus').textContent = statusMsg;
+      if (pct >= 100) {
+        document.getElementById('postRenderActions').classList.remove('hidden');
+        const fileName = document.getElementById('renderFileName').value || 'fast-render-studio';
+        document.getElementById('btnOpenVideo').textContent = `Buka ${fileName}.mp4`;
+        document.getElementById('btnShareVideo').download = `${fileName}.mp4`;
+      }
+    };
+
+    function startWebRender() {
+      state.isRendering = false;
+      document.getElementById('renderBar').style.width = '0%';
+      document.getElementById('renderPctVal').textContent = '0%';
+      document.getElementById('renderStatus').textContent = 'Ekspor MP4 belum tersedia: encoder H.264/AAC belum diimplementasikan.';
+      document.getElementById('postRenderActions').classList.add('hidden');
+      showToast('Belum ada file video yang dibuat. Ekspor MP4 belum tersedia.');
+    }
+
+    function loop(now) {
+      if (state.isPlaying) {
+        const dt = (now - (state.lastFrameTime || now)) / 1000;
+        state.lastFrameTime = now;
+        if (state.audioEl && !state.audioEl.paused && !state.audioEl.ended) {
+          state.currentTime = state.audioEl.currentTime;
+        } else {
+          state.currentTime += dt;
+          if (state.duration > 0 && state.currentTime >= state.duration) {
+            state.currentTime = state.duration;
+            state.isPlaying = false;
+            document.getElementById('playIcon').className = 'fa-solid fa-play text-xs';
+          }
+        }
+      }
       document.getElementById('timeDisplay').textContent = fmtTime(state.currentTime);
-      document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / `${fmtTime(state.duration)}`;
+      document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(state.duration)}`;
       document.getElementById('timelineScrubber').value = state.currentTime;
       drawFrame(ctx, canvas.width, canvas.height, state.currentTime, false);
       requestAnimationFrame(loop);
