@@ -30,7 +30,7 @@ class NativeRenderPipelineInstrumentedTest {
         val output = File(context.cacheDir, "pipeline-output.mp4")
         try {
             createAacFixture(context, sourceAudio, durationUs = 1_000_000L)
-            NativeAudioTranscoder.transcode(context, Uri.fromFile(sourceAudio), transcodedAudio, 1_000_000L)
+            NativeAudioTranscoder.transcode(context, Uri.fromFile(sourceAudio), transcodedAudio, 1_000_000L, bitrate = 128_000, gain = 0.75f)
             assertTrue("AAC transcoder did not create a file", transcodedAudio.exists() && transcodedAudio.length() > 0L)
 
             val encoder = NativeVideoEncoder(
