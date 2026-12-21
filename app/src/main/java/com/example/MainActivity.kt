@@ -44,6 +44,9 @@ class MainActivity : ComponentActivity() {
     private var webViewRef: WebView? = null
     private var pendingPickType: String = "video"
     private val importedMediaUris = ConcurrentHashMap<String, Uri>()
+    // SAF providers sometimes expose a streaming descriptor with unknown length. Cache only those
+    // sources on the first range request so WebView can seek them reliably without Base64 copies.
+    private val rangeCacheFiles = ConcurrentHashMap<String, File>()
     private val nativeRenderExecutor = Executors.newSingleThreadExecutor()
     private val nativeRenderCancelled = AtomicBoolean(false)
     @Volatile private var nativeEncoder: NativeVideoEncoder? = null
@@ -148,8 +151,40 @@ class MainActivity : ComponentActivity() {
     fun openImportedMedia(path: String, rangeHeader: String? = null): android.webkit.WebResourceResponse? {
         val uri = importedMediaUris[path] ?: return null
         val mime = contentResolver.getType(uri) ?: "application/octet-stream"
-        val descriptor = try { contentResolver.openFileDescriptor(uri, "r") } catch (_: Exception) { null } ?: return null
-        val size = descriptor.statSize
+        val range = rangeHeader?.trim()?.takeIf { it.startsWith("bytes=", ignoreCase = true) }
+        var descriptor = try { contentResolver.openFileDescriptor(uri, "r") } catch (_: Exception) { null } ?: return null
+        var size = descriptor.statSize
+        if (size <= 0L) {
+            // Some cloud/SAF providers return -1 from statSize while still exposing SIZE metadata.
+            size = try {
+                contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val index = cursor.getColumnIndex(android.provider.OpenableColumns.SIZE)
+                        if (index >= 0 && !cursor.isNull(index)) cursor.getLong(index) else -1L
+                    } else -1L
+                } ?: -1L
+            } catch (_: Exception) { -1L }
+        }
+        if (size <= 0L && range != null) {
+            // Unknown-length streams cannot satisfy HTTP byte ranges. Materialize this source once
+            // to app cache, then serve bounded random-access reads for subsequent seeks.
+            descriptor.close()
+            val cached = rangeCacheFiles.computeIfAbsent(path) {
+                val target = File(cacheDir, "range-media-$path.cache")
+                try {
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        target.outputStream().use { output -> input.copyTo(output, 1024 * 1024) }
+                    } ?: error("Sumber media tidak dapat dibaca untuk mendukung pencarian.")
+                    check(target.exists() && target.length() > 0L) { "Cache media kosong." }
+                    target
+                } catch (error: Throwable) {
+                    target.delete()
+                    throw error
+                }
+            }
+            descriptor = android.os.ParcelFileDescriptor.open(cached, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+            size = cached.length()
+        }
         val headers = hashMapOf(
             "Accept-Ranges" to "bytes",
             "Cache-Control" to "no-cache"
@@ -162,7 +197,6 @@ class MainActivity : ComponentActivity() {
         var start = 0L
         var end = size - 1L
         var partial = false
-        val range = rangeHeader?.trim()?.takeIf { it.startsWith("bytes=", ignoreCase = true) }
         if (range != null) {
             val value = range.substringAfter('=').trim()
             if (!value.contains(',')) {
@@ -291,6 +325,8 @@ class MainActivity : ComponentActivity() {
             nativeRenderExecutor.shutdown()
         } catch (_: Exception) {
         }
+        rangeCacheFiles.values.forEach { it.delete() }
+        rangeCacheFiles.clear()
         super.onDestroy()
     }
 
