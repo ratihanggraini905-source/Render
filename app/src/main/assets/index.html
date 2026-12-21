@@ -1290,7 +1290,7 @@
         const start = Number(layer.startTime) || 0;
         const end = start + Math.max(0, Number(layer.duration) || 0);
         const active = !!layer.visible && projectTime >= start && projectTime < end;
-        if (!shouldPlay || !active) {
+        if (!active) {
           if (!video.paused) video.pause();
           continue;
         }
@@ -1301,9 +1301,11 @@
             try { video.currentTime = targetTime; } catch (e) {}
           }
         }
-        if (video.paused) {
+        if (shouldPlay && video.paused) {
           const playResult = video.play();
           if (playResult && typeof playResult.catch === 'function') playResult.catch(() => {});
+        } else if (!shouldPlay && !video.paused) {
+          video.pause();
         }
       }
     }
