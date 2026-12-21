@@ -1984,6 +1984,10 @@
       const activeAudioLayer = state.layers.find(layer =>
         layer.type === 'audio' && layer.visible && layer.mediaId === state.activeAudioId
       );
+      if (state.activeAudioId && !activeAudioLayer) {
+        audioEngine.offlineFreqData = null;
+        return;
+      }
       if (activeAudioLayer) {
         const layerStart = Math.max(0, Number(activeAudioLayer.startTime) || 0);
         const layerEnd = layerStart + Math.max(0, Number(activeAudioLayer.duration) || 0);
