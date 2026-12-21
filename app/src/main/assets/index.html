@@ -1364,14 +1364,6 @@
       });
     }
 
-    function captureRenderFrame(now) {
-      const capture = window.__renderFrameCapture;
-      if (!capture || !capture.track || typeof capture.track.requestFrame !== 'function') return;
-      if (capture.lastCaptureAt === 0 || now - capture.lastCaptureAt >= capture.frameIntervalMs) {
-        capture.lastCaptureAt = now;
-        try { capture.track.requestFrame(); } catch (e) {}
-      }
-    }
 
     function drawFrame(targetCtx = ctx, cw = canvas.width, ch = canvas.height, t = state.currentTime, fastMode = false) {
       targetCtx.fillStyle = '#000000';
@@ -1982,7 +1974,6 @@
         document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(Math.ceil(state.duration))}`;
         if (!isTimelineSeeking) document.getElementById('timelineScrubber').value = state.currentTime;
         drawFrame(ctx, canvas.width, canvas.height, state.currentTime, state.isRendering);
-        if (state.isRendering) captureRenderFrame(now);
       }
       requestAnimationFrame(loop);
     }
