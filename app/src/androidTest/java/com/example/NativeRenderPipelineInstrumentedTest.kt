@@ -191,6 +191,46 @@ class NativeRenderPipelineInstrumentedTest {
     }
 
     @Test(timeout = 120_000)
+    fun timelineAudioMixerCombinesOverlappingClipsAtProjectOffsets() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val first = File(context.cacheDir, "timeline-mix-first.wav")
+        val second = File(context.cacheDir, "timeline-mix-second.wav")
+        val output = File(context.cacheDir, "timeline-mix-output.m4a")
+        try {
+            createWavFixture(first, durationSeconds = 1)
+            createWavFixture(second, durationSeconds = 1)
+            NativeAudioTimelineMixer.mixToAac(
+                context = context,
+                clips = listOf(
+                    AudioTimelineClip(Uri.fromFile(first), startTimeUs = 0L, trimStartUs = 0L, trimEndUs = 1_000_000L, gain = 0.5f),
+                    AudioTimelineClip(Uri.fromFile(second), startTimeUs = 500_000L, trimStartUs = 0L, trimEndUs = 1_000_000L, gain = 0.5f)
+                ),
+                output = output,
+                projectDurationUs = 1_500_000L,
+                bitrate = 128_000
+            )
+            assertTrue("Mixed timeline AAC output is missing", output.exists() && output.length() > 0L)
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(output.absolutePath)
+                val audioTrack = (0 until extractor.trackCount).firstOrNull {
+                    extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_AAC
+                } ?: error("Timeline mix output has no AAC track")
+                val format = extractor.getTrackFormat(audioTrack)
+                val durationUs = format.getLong(MediaFormat.KEY_DURATION)
+                assertTrue("Timeline audio mix is shorter than the 1.5-second project: $durationUs", durationUs >= 1_400_000L)
+                assertTrue("Timeline audio mix exceeds the project duration: $durationUs", durationUs <= 1_700_000L)
+            } finally {
+                extractor.release()
+            }
+        } finally {
+            first.delete()
+            second.delete()
+            output.delete()
+        }
+    }
+
+    @Test(timeout = 120_000)
     fun rawPcmAudioIsConvertedToAac() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val wav = File(context.cacheDir, "raw-pcm-source.wav")
