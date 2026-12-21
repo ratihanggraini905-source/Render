@@ -1485,13 +1485,7 @@
       document.getElementById('btnStartRender').addEventListener('click', () => {
         state.renderCancelled = false;
         document.getElementById('postRenderActions').classList.add('hidden');
-        if (window.Android && typeof window.Android.startNativeRender === 'function') {
-          const fps = document.getElementById('renderFps').value;
-          const bitrate = document.getElementById('renderBitrateSlider').value;
-          window.Android.startNativeRender(state.duration || 30, parseInt(fps), parseFloat(bitrate));
-        } else {
-          startWebRender();
-        }
+        startWebRender();
       });
 
       document.getElementById('btnCancelRender').addEventListener('click', () => {
