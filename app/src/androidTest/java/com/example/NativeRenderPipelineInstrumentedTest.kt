@@ -69,6 +69,8 @@ class NativeRenderPipelineInstrumentedTest {
                 var videoLastPtsUs = -1L
                 var audioFirstPtsUs = -1L
                 var audioLastPtsUs = -1L
+                var previousVideoPtsUs = -1L
+                var previousAudioPtsUs = -1L
                 var videoDurationUs = -1L
                 var audioDurationUs = -1L
                 for (track in 0 until extractor.trackCount) {
@@ -87,13 +89,17 @@ class NativeRenderPipelineInstrumentedTest {
                         if (size < 0) break
                         val ptsUs = extractor.sampleTime
                         if (mime == MediaFormat.MIMETYPE_VIDEO_AVC) {
+                            assertTrue("Video sample timestamps must increase: previous=$previousVideoPtsUs current=$ptsUs", previousVideoPtsUs < 0L || ptsUs > previousVideoPtsUs)
                             if (videoFirstPtsUs < 0L) videoFirstPtsUs = ptsUs
                             videoLastPtsUs = ptsUs
+                            previousVideoPtsUs = ptsUs
                             videoSamples++
                         }
                         if (mime == MediaFormat.MIMETYPE_AUDIO_AAC) {
+                            assertTrue("Audio sample timestamps must increase: previous=$previousAudioPtsUs current=$ptsUs", previousAudioPtsUs < 0L || ptsUs > previousAudioPtsUs)
                             if (audioFirstPtsUs < 0L) audioFirstPtsUs = ptsUs
                             audioLastPtsUs = ptsUs
+                            previousAudioPtsUs = ptsUs
                             audioSamples++
                         }
                         extractor.advance()
