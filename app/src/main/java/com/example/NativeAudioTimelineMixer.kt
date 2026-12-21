@@ -111,6 +111,7 @@ object NativeAudioTimelineMixer {
             if (mime == MediaFormat.MIMETYPE_AUDIO_RAW) {
                 val sampleRate = inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                 val channels = inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                require(sampleRate in 8_000..192_000) { "Sample rate PCM tidak didukung" }
                 require(channels in 1..2) { "Audio PCM multichannel di atas stereo belum didukung" }
                 val pcmEncoding = if (inputFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
                     inputFormat.getInteger(MediaFormat.KEY_PCM_ENCODING)
