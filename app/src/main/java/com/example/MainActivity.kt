@@ -51,6 +51,7 @@ class MainActivity : ComponentActivity() {
     private val nativeRenderCancelled = AtomicBoolean(false)
     @Volatile private var nativeEncoder: NativeVideoEncoder? = null
     @Volatile private var nativeRenderOutput: File? = null
+    @Volatile private var nativeRenderAudioTemp: File? = null
     @Volatile private var nativeRenderTitle: String = "fast-render-studio"
     private var pendingWebPermissionRequest: PermissionRequest? = null
 
@@ -321,6 +322,8 @@ class MainActivity : ComponentActivity() {
                 nativeEncoder = null
                 nativeRenderOutput?.delete()
                 nativeRenderOutput = null
+                nativeRenderAudioTemp?.delete()
+                nativeRenderAudioTemp = null
             }
             nativeRenderExecutor.shutdown()
         } catch (_: Exception) {
@@ -428,6 +431,7 @@ class MainActivity : ComponentActivity() {
                     )
                     encoder.start()
                     nativeRenderOutput = output
+                    nativeRenderAudioTemp = audioTemp
                     nativeEncoder = encoder
                     notifyWeb("window.onNativeRenderStarted && window.onNativeRenderStarted(${org.json.JSONObject.quote(callbackId)}, null);")
                 } catch (error: Throwable) {
@@ -470,6 +474,8 @@ class MainActivity : ComponentActivity() {
                     val encoder = nativeEncoder ?: error("Encoder native tidak aktif")
                     encoder.finish()
                     nativeEncoder = null
+                    nativeRenderAudioTemp?.delete()
+                    nativeRenderAudioTemp = null
                     val output = nativeRenderOutput ?: error("File hasil render tidak ditemukan")
                     check(output.exists() && output.length() > 12L) { "MP4 hasil render kosong" }
                     saveVideoFileToGallery(output, nativeRenderTitle)
@@ -481,6 +487,8 @@ class MainActivity : ComponentActivity() {
                     nativeEncoder = null
                     nativeRenderOutput?.delete()
                     nativeRenderOutput = null
+                    nativeRenderAudioTemp?.delete()
+                    nativeRenderAudioTemp = null
                     notifyWeb("window.onNativeRenderFinished && window.onNativeRenderFinished(${org.json.JSONObject.quote(callbackId)}, ${org.json.JSONObject.quote(error.message ?: "Finalisasi MP4 gagal")});")
                 }
             }
@@ -494,6 +502,8 @@ class MainActivity : ComponentActivity() {
                 nativeEncoder = null
                 nativeRenderOutput?.delete()
                 nativeRenderOutput = null
+                nativeRenderAudioTemp?.delete()
+                nativeRenderAudioTemp = null
             }
         }
 
