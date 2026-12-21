@@ -663,6 +663,8 @@
         </div>
       </div>
 
+      <div id="nativeEncoderStatus" class="text-[9px] text-muted-gold font-mono px-1" aria-live="polite">Encoder Android: belum diperiksa.</div>
+
       <!-- PROGRESS & STATUS -->
       <div class="space-y-1 pt-1 border-t border-[#d4af37]/25">
         <div class="w-full h-2 bg-black rounded-full overflow-hidden border border-[#d4af37]/40">
@@ -1780,12 +1782,38 @@
         showToast(`Durasi proyek: ${d} detik`);
       });
 
+      // Native encoder capability discovery. This is diagnostic only; WebView export remains the active path.
+      window.onNativeEncoderCapabilities = (callbackId, info) => {
+        if (callbackId !== 'native_encoder_probe') return;
+        const target = document.getElementById('nativeEncoderStatus');
+        if (!target) return;
+        window.nativeEncoderCapabilities = info || null;
+        const selected = info && info.selected;
+        if (info && info.supported && selected) {
+          const type = selected.hardwareAccelerated ? 'hardware' : 'software';
+          target.textContent = 'Encoder Android: AVC ' + type + ' ' + selected.name + ' • batas terdeteksi ' + selected.maxWidth + '×' + selected.maxHeight + ', ' + selected.maxFps + ' FPS. Jalur render native belum aktif.';
+        } else {
+          target.textContent = 'Encoder Android: input Surface AVC tidak ditemukan; ekspor sementara memakai WebView.';
+        }
+      };
+
+      function probeNativeEncoder() {
+        const target = document.getElementById('nativeEncoderStatus');
+        if (target) target.textContent = 'Memeriksa encoder AVC Android...';
+        if (window.Android && typeof window.Android.getNativeEncoderCapabilities === 'function') {
+          window.Android.getNativeEncoderCapabilities('native_encoder_probe');
+        } else if (target) {
+          target.textContent = 'Encoder Android: pemeriksaan hanya tersedia di aplikasi Android.';
+        }
+      }
+
       // Render Modal Handling
       const modal = document.getElementById('renderModal');
       document.getElementById('btnOpenRender').addEventListener('click', () => {
         modal.classList.remove('hidden');
         modal.classList.add('flex');
         updateEstimates();
+        probeNativeEncoder();
       });
       document.getElementById('btnCloseRender').addEventListener('click', () => { modal.classList.add('hidden'); modal.classList.remove('flex'); });
 
