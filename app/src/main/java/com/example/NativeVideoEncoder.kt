@@ -2,6 +2,7 @@ package com.example
 
 import android.graphics.Bitmap
 import android.media.MediaCodec
+import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.opengl.EGL14
@@ -59,7 +60,7 @@ class NativeVideoEncoder(
         }
         try {
             val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
-                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfoColorFormat.SURFACE)
+                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                 setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
                 setInteger(MediaFormat.KEY_FRAME_RATE, fps)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
@@ -108,9 +109,10 @@ class NativeVideoEncoder(
         GLES20.glVertexAttribPointer(textureHandle, 2, GLES20.GL_FLOAT, false, 0, texture)
         GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uTexture"), 0)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        check(EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, presentationTimeUs * 1_000L)) {
+            "Gagal menetapkan timestamp frame EGL"
+        }
         check(EGL14.eglSwapBuffers(eglDisplay, eglSurface)) { "Gagal mengirim frame ke encoder EGL" }
-        EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, presentationTimeUs * 1_000L)
-        check(EGL14.eglSwapBuffers(eglDisplay, eglSurface)) { "Gagal menyelesaikan frame EGL" }
         lastPresentationTimeUs = presentationTimeUs
         drainEncoder(endOfStream = false)
     }
@@ -239,16 +241,16 @@ class NativeVideoEncoder(
 
     private fun releaseResources() {
         if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
+            if (eglContext != EGL14.EGL_NO_CONTEXT && eglSurface != EGL14.EGL_NO_SURFACE) {
+                EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)
+                if (textureId != 0) GLES20.glDeleteTextures(1, intArrayOf(textureId), 0)
+                if (program != 0) GLES20.glDeleteProgram(program)
+            }
+            EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
             if (eglSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(eglDisplay, eglSurface)
             if (eglContext != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(eglDisplay, eglContext)
-            EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
             EGL14.eglTerminate(eglDisplay)
         }
-        eglDisplay = EGL14.EGL_NO_DISPLAY
-        eglContext = EGL14.EGL_NO_CONTEXT
-        eglSurface = EGL14.EGL_NO_SURFACE
-        if (textureId != 0) GLES20.glDeleteTextures(1, intArrayOf(textureId), 0)
-        if (program != 0) GLES20.glDeleteProgram(program)
         textureId = 0
         program = 0
         try { codec?.stop() } catch (_: Exception) {}
@@ -274,7 +276,6 @@ class NativeVideoEncoder(
 
     companion object {
         private const val EGL_RECORDABLE_ANDROID = 0x3142
-        private const val MediaCodecInfoColorFormat = 0x7F000789 // COLOR_FormatSurface
 
         private const val VERTEX_SHADER = """
             attribute vec4 aPosition;
