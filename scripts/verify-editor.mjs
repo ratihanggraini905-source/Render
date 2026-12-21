@@ -60,5 +60,6 @@ assert.ok(nativeRenderTest.includes('MIMETYPE_VIDEO_AVC') && nativeRenderTest.in
 assert.ok(mainActivity.includes('fun submitNativeFrame(') && mainActivity.includes('fun finishNativeRender('), 'Android bridge must accept timeline frames and finalize native MP4');
 assert.ok(html.includes('window.onNativeFrameComplete') && html.includes('waitForNativeCallback(\'startNativeRender\''), 'Editor must wait for native frame pipeline callbacks');
 assert.ok(!html.includes('new MediaRecorder(') && !html.includes('canvas.captureStream('), 'Legacy WebView MediaRecorder export must be removed');
+assert.ok(!mainActivity.includes('fun saveRenderedVideo(') && !mainActivity.includes('saveVideoToGallery(videoBytes'), 'Legacy base64 MP4 save bridge must be removed');
 assert.ok(!html.includes('<option value="h265">'), 'Unsupported H.265 option must not be offered');
 console.log(`PASS: ${scripts.length} inline script(s), ${ids.length} unique DOM IDs, DOM references and tool contracts.`);
