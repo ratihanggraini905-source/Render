@@ -1974,7 +1974,7 @@
         status.textContent = 'Menyiapkan encoder AVC/AAC native dan media timeline...';
         await waitForRenderMediaReady(duration);
         const title = (document.getElementById('renderFileName').value || 'fast-render-studio').replace(/[^a-z0-9_-]/gi, '_');
-        await waitForNativeCallback('startNativeRender', width, outHeight, fps, bitrate, duration, state.activeAudioId || '', title);
+        await waitForNativeCallback('startNativeRender', width, outHeight, fps, bitrate, audioBitrateKbps, audioGain, duration, state.activeAudioId || '', title, (codecCaps && codecCaps.name) || '');
         const total = Math.ceil(duration * fps);
         for (let i = 0; i < total; i++) {
           if (state.renderCancelled) throw new Error('Ekspor dibatalkan.');
