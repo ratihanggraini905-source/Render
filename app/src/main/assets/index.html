@@ -1547,6 +1547,17 @@
       const duration = Math.max(1, Math.min(600, Number(state.duration) || 30));\n      const renderAspect = document.getElementById("renderAspect").value;\n      if (renderAspect && ASPECT_RATIOS[renderAspect]) { state.aspect = renderAspect; document.getElementById("aspectSelect").value = renderAspect; resizeCanvas(); }
       const fps = Math.max(12, Math.min(60, parseInt(document.getElementById('renderFps').value, 10) || 30));
       const quality = document.getElementById('renderVideoQuality').value;\n      const qualityBitrate = ({low:3,medium:5,high:8,ultra:16})[quality] || 8;\n      const bitrateMbps = Math.max(1, Math.min(20, parseFloat(document.getElementById('renderBitrateSlider').value) || qualityBitrate));
+      const previousCanvasSize = { width: canvas.width, height: canvas.height };
+      const requestedHeight = Math.max(480, Math.min(2160, Number(document.getElementById('renderResolution').value) || 1080));
+      const ratio = ASPECT_RATIOS[renderAspect] || (9 / 16);
+      canvas.width = Math.round(requestedHeight * ratio);
+      canvas.height = requestedHeight;
+      drawFrame(ctx, canvas.width, canvas.height, state.currentTime, true);
+      const restoreCanvasSize = () => {
+        canvas.width = previousCanvasSize.width;
+        canvas.height = previousCanvasSize.height;
+        drawFrame(ctx, canvas.width, canvas.height, state.currentTime, false);
+      };
       const canvasStream = canvas.captureStream(fps);
       let stream = canvasStream;
       let recorder;
