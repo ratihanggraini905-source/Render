@@ -25,7 +25,7 @@ const required = [
   'function drawVisualizer(', 'function drawVisualizerOverlay(', 'function drawFrame(', 'async function startWebRender(',
   "const mode=state.viz.mode||'bars'", "const anim = layer.anim || 'none'",
   'renderResolution', 'renderFps', 'renderAspect', 'renderVideoQuality',
-  'renderAudioQuality', 'renderBitrateSlider', 'restoreCanvasSize',
+  'renderAudioQuality', 'renderBitrateSlider', 'const restore =',
   'function syncVideoLayers(', 'syncVideoLayers(state.currentTime, state.isPlaying)',
   'function waitForRenderMediaReady(', 'async function seekTimelineVideos(',
   'waitForNativeCallback(\'submitNativeFrame\'', 'waitForNativeCallback(\'finishNativeRender\'',
