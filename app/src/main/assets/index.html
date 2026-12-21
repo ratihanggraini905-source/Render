@@ -946,6 +946,7 @@
       ctx: null,
       analyser: null,
       gain: null,
+      recordDestination: null,
       source: null,
       sourceMap: new WeakMap(),
       micStream: null,
@@ -962,6 +963,8 @@
           this.gain.gain.value = parseFloat(document.getElementById('audioVolume').value || '1');
           this.analyser.connect(this.gain);
           this.gain.connect(this.ctx.destination);
+          this.recordDestination = this.ctx.createMediaStreamDestination();
+          this.gain.connect(this.recordDestination);
           this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
         }
         if (this.analyser) this.analyser.smoothingTimeConstant = state.viz.smooth;
@@ -1493,10 +1496,12 @@
 
       document.getElementById('btnCancelRender').addEventListener('click', () => {
         state.renderCancelled = true;
+        state.isPlaying = false;
+        if (state.audioEl) state.audioEl.pause();
         document.getElementById('renderBar').style.width = '0%';
-        document.getElementById('renderStatus').textContent = 'Render dibatalkan.';
+        document.getElementById('renderStatus').textContent = 'Membatalkan ekspor...';
         document.getElementById('renderPctVal').textContent = '0%';
-        showToast('Render dibatalkan');
+        showToast('Pembatalan ekspor diminta');
       });
     }
 
@@ -1512,13 +1517,125 @@
       }
     };
 
-    function startWebRender() {
-      state.isRendering = false;
-      document.getElementById('renderBar').style.width = '0%';
-      document.getElementById('renderPctVal').textContent = '0%';
-      document.getElementById('renderStatus').textContent = 'Ekspor MP4 belum tersedia: encoder H.264/AAC belum diimplementasikan.';
-      document.getElementById('postRenderActions').classList.add('hidden');
-      showToast('Belum ada file video yang dibuat. Ekspor MP4 belum tersedia.');
+    async function startWebRender() {
+      const status = document.getElementById('renderStatus');
+      const bar = document.getElementById('renderBar');
+      const pct = document.getElementById('renderPctVal');
+      const post = document.getElementById('postRenderActions');
+      post.classList.add('hidden');
+      if (state.isRendering) { showToast('Ekspor sedang berjalan'); return; }
+      if (!window.MediaRecorder || !canvas.captureStream) {
+        status.textContent = 'Ekspor MP4 tidak didukung WebView ini. Tidak ada file dibuat.';
+        showToast('Perangkat tidak mendukung perekaman MP4.');
+        return;
+      }
+      const mimeCandidates = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4'];
+      const mimeType = mimeCandidates.find(type => MediaRecorder.isTypeSupported(type));
+      if (!mimeType) {
+        status.textContent = 'Encoder MP4 H.264/AAC tidak tersedia pada WebView perangkat ini. Tidak ada file dibuat.';
+        showToast('Codec MP4 H.264/AAC tidak didukung perangkat.');
+        return;
+      }
+      const duration = Math.max(1, Math.min(600, Number(state.duration) || 30));
+      const fps = Math.max(12, Math.min(60, parseInt(document.getElementById('renderFps').value, 10) || 30));
+      const bitrateMbps = Math.max(1, Math.min(20, parseFloat(document.getElementById('renderBitrateSlider').value) || 8));
+      const canvasStream = canvas.captureStream(fps);
+      let stream = canvasStream;
+      let recorder;
+      let chunks = [];
+      let audioStarted = false;
+      try {
+        audioEngine.ensure();
+        if (audioEngine.ctx && audioEngine.ctx.state === 'suspended') await audioEngine.ctx.resume();
+        if (audioEngine.recordDestination && (state.audioEl || audioEngine.micStream)) {
+          audioEngine.recordDestination.stream.getAudioTracks().forEach(track => canvasStream.addTrack(track));
+        }
+        recorder = new MediaRecorder(stream, {
+          mimeType,
+          videoBitsPerSecond: Math.round(bitrateMbps * 1000000),
+          audioBitsPerSecond: 192000
+        });
+      } catch (err) {
+        canvasStream.getTracks().forEach(track => track.stop());
+        status.textContent = 'Gagal menyiapkan encoder MP4: ' + (err.message || err);
+        showToast('Encoder MP4 gagal disiapkan.');
+        return;
+      }
+      state.isRendering = true;
+      state.renderCancelled = false;
+      state.isPlaying = true;
+      state.currentTime = 0;
+      state.lastFrameTime = 0;
+      if (state.audioEl) {
+        try { state.audioEl.pause(); state.audioEl.currentTime = 0; await state.audioEl.play(); audioStarted = true; }
+        catch (err) { state.isPlaying = false; state.isRendering = false; canvasStream.getTracks().forEach(track => track.stop()); status.textContent = 'Audio gagal dimulai: ' + (err.message || err); return; }
+      }
+      bar.style.width = '0%'; pct.textContent = '0%';
+      status.textContent = 'Merekam frame Canvas dan audio ke MP4...';
+      const startedAt = performance.now();
+      let stopTimer = null;
+      const finish = async () => {
+        if (stopTimer) clearInterval(stopTimer);
+        state.isPlaying = false;
+        state.isRendering = false;
+        if (state.audioEl && audioStarted) state.audioEl.pause();
+        canvasStream.getTracks().forEach(track => track.stop());
+        if (state.renderCancelled) { status.textContent = 'Ekspor dibatalkan.'; chunks = []; return; }
+        const blob = new Blob(chunks, { type: 'video/mp4' });
+        chunks = [];
+        if (!blob.size || blob.type !== 'video/mp4') {
+          status.textContent = 'Encoder tidak menghasilkan MP4 valid. Tidak ada file disimpan.';
+          showToast('Hasil encoder bukan MP4 valid.');
+          return;
+        }
+        if (blob.size > 90 * 1024 * 1024) {
+          status.textContent = 'Ukuran hasil melebihi batas transfer aman 90 MB. Turunkan bitrate atau durasi.';
+          showToast('File terlalu besar untuk dikirim ke Android.');
+          return;
+        }
+        status.textContent = 'Menyiapkan file MP4 untuk Galeri...';
+        try {
+          const dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onerror = () => reject(new Error('Gagal membaca hasil MP4'));
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.readAsDataURL(blob);
+          });
+          const base64 = dataUrl.substring(dataUrl.indexOf(',') + 1);
+          const fileName = (document.getElementById('renderFileName').value || 'fast-render-studio').replace(/[^a-z0-9_-]/gi, '_');
+          if (window.Android && typeof window.Android.saveRenderedVideo === 'function') {
+            window.Android.saveRenderedVideo(base64, fileName);
+            status.textContent = 'MP4 dikirim ke Android untuk disimpan. Periksa folder Movies/FastRenderStudio.';
+            pct.textContent = '100%'; bar.style.width = '100%';
+          } else {
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url; link.download = fileName + '.mp4'; link.click();
+            setTimeout(() => URL.revokeObjectURL(url), 30000);
+            status.textContent = 'Unduhan MP4 dimulai.';
+            pct.textContent = '100%'; bar.style.width = '100%';
+          }
+        } catch (err) {
+          status.textContent = 'Gagal menyimpan MP4: ' + (err.message || err);
+        }
+      };
+      recorder.ondataavailable = event => { if (event.data && event.data.size) chunks.push(event.data); };
+      recorder.onerror = event => {
+        state.isRendering = false; state.isPlaying = false;
+        status.textContent = 'Perekaman gagal: ' + (event.error?.message || 'kesalahan MediaRecorder');
+        canvasStream.getTracks().forEach(track => track.stop());
+      };
+      recorder.onstop = finish;
+      recorder.start(1000);
+      stopTimer = setInterval(() => {
+        const elapsed = (performance.now() - startedAt) / 1000;
+        const progress = Math.min(99, Math.floor(elapsed / duration * 100));
+        bar.style.width = progress + '%'; pct.textContent = progress + '%';
+        if (elapsed >= duration) {
+          clearInterval(stopTimer); stopTimer = null;
+          if (recorder.state !== 'inactive') recorder.stop();
+        }
+      }, 250);
     }
 
     function loop(now) {
