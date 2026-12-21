@@ -889,7 +889,6 @@
         v.playsInline = true;
         v.preload = 'metadata';
         v.onerror = () => showToast('Gagal membaca video. Periksa izin file atau format video.');
-        v.load();
         const item = { id: id || nextId('vid'), type: 'video', name: name || 'Video', url: dataUrl, el: v, duration: duration || 10 };
         state.mediaLibrary.push(item);
         mediaRegistry.set(item.id, item);
@@ -902,13 +901,13 @@
         };
         v.onloadeddata = () => { try { if (v.currentTime === 0) v.currentTime = 0.01; } catch (e) {} drawFrame(); showToast('Video berhasil dimuat ke editor.'); };
         window.useMediaItem(item.id);
+        v.load();
       } else if (type === 'audio') {
         const a = new Audio();
         a.preload = 'metadata';
         a.crossOrigin = 'anonymous';
         a.onerror = () => showToast('Gagal membaca audio. Periksa izin file atau format audio.');
         a.src = dataUrl;
-        a.load();
         const item = { id: id || nextId('aud'), type: 'audio', name: name || 'Audio', url: dataUrl, el: a, duration: duration || 0 };
         state.mediaLibrary.push(item);
         mediaRegistry.set(item.id, item);
@@ -925,6 +924,7 @@
           }
         };
         window.useMediaItem(item.id);
+        a.load();
       }
       renderMediaList();
       if (type === 'audio') showToast(`Audio ditambahkan: ${name}`);
