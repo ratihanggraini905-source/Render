@@ -3,6 +3,8 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 
 const html = fs.readFileSync('app/src/main/assets/index.html', 'utf8');
+const mainActivity = fs.readFileSync('app/src/main/java/com/example/MainActivity.kt', 'utf8');
+const nativeEncoder = fs.readFileSync('app/src/main/java/com/example/NativeEncoderCapabilities.kt', 'utf8');
 const ids = [...html.matchAll(/\bid=["']([^"']+)["']/g)].map(m => m[1]);
 const duplicates = ids.filter((id, i) => ids.indexOf(id) !== i);
 assert.deepEqual([...new Set(duplicates)], [], 'HTML must not contain duplicate IDs');
@@ -30,8 +32,11 @@ const required = [
   'btnImportVideo', 'btnImportImage', 'btnImportAudio', 'btnToggleMic',
   'btnAddText', 'btnUndo', 'btnRedo', 'btnStartRender', 'btnCancelRender',
   'function probeNativeEncoder(', 'window.onNativeEncoderCapabilities', 'nativeEncoderStatus',
-  'getNativeEncoderCapabilities', 'NativeEncoderCapabilities.inspect()'
+  'getNativeEncoderCapabilities'
 ];
 for (const token of required) assert.ok(html.includes(token), `Missing feature contract: ${token}`);
+assert.ok(mainActivity.includes('NativeEncoderCapabilities.inspect()'), 'Missing Android bridge call to NativeEncoderCapabilities.inspect()');
+assert.ok(nativeEncoder.includes('object NativeEncoderCapabilities') && nativeEncoder.includes('fun inspect(): JSONObject'), 'Missing native encoder capability implementation');
+assert.ok(nativeEncoder.includes('COLOR_FormatSurface'), 'Native encoder probe must verify Surface input support');
 assert.ok(!html.includes('<option value="h265">'), 'Unsupported H.265 option must not be offered');
 console.log(`PASS: ${scripts.length} inline script(s), ${ids.length} unique DOM IDs, DOM references and tool contracts.`);
