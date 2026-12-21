@@ -1563,10 +1563,12 @@
       if (!layer || !['startTime', 'trimStart', 'trimEnd', 'gain'].includes(field)) return;
       const value = Number(rawValue);
       if (!Number.isFinite(value)) { renderLayerList(); return; }
+      const item = mediaRegistry.get(layer.mediaId);
+      const sourceDuration = Math.max(0.1, Number(item && item.duration) || Number(layer.trimEnd) || Number(layer.duration) || 0.1);
       pushHistory();
       if (field === 'startTime') layer.startTime = Math.max(0, value);
-      if (field === 'trimStart') layer.trimStart = Math.max(0, Math.min(value, Number(layer.trimEnd || layer.duration || 0) - 0.1));
-      if (field === 'trimEnd') layer.trimEnd = Math.max(Number(layer.trimStart || 0) + 0.1, value);
+      if (field === 'trimStart') layer.trimStart = Math.max(0, Math.min(value, sourceDuration - 0.1, Number(layer.trimEnd || sourceDuration) - 0.1));
+      if (field === 'trimEnd') layer.trimEnd = Math.max(Number(layer.trimStart || 0) + 0.1, Math.min(sourceDuration, value));
       if (field === 'gain') layer.gain = Math.max(0, Math.min(2, value));
       if (field === 'trimStart' || field === 'trimEnd') layer.duration = Math.max(0.1, Number(layer.trimEnd) - Number(layer.trimStart || 0));
       state.duration = Math.max(Number(state.duration) || 0, Number(layer.startTime || 0) + Number(layer.duration || 0));
