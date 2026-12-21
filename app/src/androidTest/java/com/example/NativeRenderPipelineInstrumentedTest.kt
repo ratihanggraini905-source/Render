@@ -182,8 +182,8 @@ class NativeRenderPipelineInstrumentedTest {
                 val outputIndex = codec.dequeueOutputBuffer(info, 10_000L)
                 when {
                     outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        track = muxer.addTrack(codec.outputFormat)
-                        muxer.start()
+                        track = muxer!!.addTrack(codec.outputFormat)
+                        muxer!!.start()
                         muxerStarted = true
                     }
                     outputIndex >= 0 -> {
@@ -193,7 +193,7 @@ class NativeRenderPipelineInstrumentedTest {
                             check(muxerStarted) { "AAC fixture format not ready" }
                             encoded.position(info.offset)
                             encoded.limit(info.offset + info.size)
-                            muxer.writeSampleData(track, encoded, info)
+                            muxer!!.writeSampleData(track, encoded, info)
                         }
                         outputDone = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
                         codec.releaseOutputBuffer(outputIndex, false)
