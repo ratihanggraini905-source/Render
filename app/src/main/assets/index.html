@@ -1391,13 +1391,13 @@
       document.querySelectorAll('.viz-overlay-pick').forEach((button) => {
         button.addEventListener('click', () => {
           pushHistory(); state.viz.enabled = true; state.viz.overlayMode = Number(button.dataset.overlay) || 0;
-          document.querySelectorAll('.viz-overlay-pick').forEach(b => b.classList.toggle('border-[#d4af37]', b === button));
+          document.querySelectorAll('.viz-overlay-pick').forEach(b => { b.style.borderColor = b === button ? '#d4af37' : 'transparent'; });
           updateVizButton(); drawFrame();
         });
       });
       document.getElementById('btnClearVizOverlay').addEventListener('click', () => {
         pushHistory(); state.viz.overlayMode = 0;
-        document.querySelectorAll('.viz-overlay-pick').forEach(b => b.classList.remove('border-[#d4af37]'));
+        document.querySelectorAll('.viz-overlay-pick').forEach(b => { b.style.borderColor = 'transparent'; });
         drawFrame();
       });
       document.getElementById('vizColorMode').addEventListener('change', (e) => { pushHistory(); state.viz.enabled = true; state.viz.colorMode = e.target.value; updateVizButton(); drawFrame(); });
