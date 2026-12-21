@@ -29,7 +29,8 @@ class NativeVideoEncoder(
     private val fps: Int = 30,
     private val bitrate: Int = 8_000_000,
     private val audioFile: File? = null,
-    private val audioDurationUs: Long = Long.MAX_VALUE
+    private val audioDurationUs: Long = Long.MAX_VALUE,
+    private val codecName: String? = null
 ) : AutoCloseable {
     private var codec: MediaCodec? = null
     private var muxer: MediaMuxer? = null
@@ -76,7 +77,9 @@ class NativeVideoEncoder(
                 setInteger(MediaFormat.KEY_FRAME_RATE, fps)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
             }
-            codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC).also {
+            val selectedEncoder = codecName?.takeIf { it.isNotBlank() }?.let(MediaCodec::createByCodecName)
+                ?: MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            codec = selectedEncoder.also {
                 it.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 inputSurface = it.createInputSurface()
                 it.start()
