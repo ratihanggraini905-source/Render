@@ -5,6 +5,7 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.media.MediaExtractor
 import android.opengl.EGL14
 import android.opengl.EGLExt
 import android.opengl.GLES20
@@ -19,15 +20,16 @@ import java.nio.FloatBuffer
  * First native-render building block: timestamped AVC frames rendered through EGL
  * directly into MediaCodec's input Surface and muxed into an MP4 video track.
  *
- * Audio muxing, WebView frame transport and the JS bridge are deliberately separate
- * follow-up stages. Callers must feed monotonically increasing presentation timestamps.
+ * Optional AAC audio is muxed with timestamped AVC frames. Callers feed monotonic timestamps.
  */
 class NativeVideoEncoder(
     private val output: File,
     private val width: Int,
     private val height: Int,
     private val fps: Int = 30,
-    private val bitrate: Int = 8_000_000
+    private val bitrate: Int = 8_000_000,
+    private val audioFile: File? = null,
+    private val audioDurationUs: Long = Long.MAX_VALUE
 ) : AutoCloseable {
     private var codec: MediaCodec? = null
     private var muxer: MediaMuxer? = null
@@ -38,6 +40,9 @@ class NativeVideoEncoder(
     private var program = 0
     private var textureId = 0
     private var trackIndex = -1
+    private var audioTrackIndex = -1
+    private var audioExtractor: MediaExtractor? = null
+    private var audioFormat: MediaFormat? = null
     private var muxerStarted = false
     private var started = false
     private var finished = false
@@ -71,6 +76,17 @@ class NativeVideoEncoder(
                 it.start()
             }
             muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            audioFile?.takeIf { it.exists() && it.length() > 0L }?.let { audio ->
+                val extractor = MediaExtractor()
+                extractor.setDataSource(audio.absolutePath)
+                val audioTrack = (0 until extractor.trackCount).firstOrNull {
+                    extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+                } ?: error("File AAC sementara tidak memiliki track audio")
+                extractor.selectTrack(audioTrack)
+                audioFormat = extractor.getTrackFormat(audioTrack)
+                audioTrackIndex = muxer!!.addTrack(audioFormat!!)
+                audioExtractor = extractor
+            }
             createEglInputSurface(inputSurface ?: error("Input Surface encoder tidak tersedia"))
             program = createProgram(VERTEX_SHADER, FRAGMENT_SHADER)
             textureId = createTexture()
@@ -124,6 +140,7 @@ class NativeVideoEncoder(
             codec?.signalEndOfInputStream()
             drainEncoder(endOfStream = true)
             check(muxerStarted && trackIndex >= 0) { "Encoder tidak menghasilkan track video MP4" }
+            writeAudioSamples()
             finished = true
         } finally {
             releaseResources()
@@ -162,6 +179,30 @@ class NativeVideoEncoder(
                     encoder.releaseOutputBuffer(outputIndex, false)
                 }
             }
+        }
+    }
+
+
+    /** Copy the transcoded AAC samples into the MP4 using their original timestamps. */
+    private fun writeAudioSamples() {
+        val extractor = audioExtractor ?: return
+        check(muxerStarted && audioTrackIndex >= 0) { "Track audio belum siap untuk MP4" }
+        val format = audioFormat ?: error("Format audio tidak tersedia")
+        val capacity = if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE))
+            format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE).coerceAtLeast(64 * 1024) else 256 * 1024
+        val sample = ByteBuffer.allocateDirect(capacity)
+        val info = MediaCodec.BufferInfo()
+        while (true) {
+            sample.clear()
+            val size = extractor.readSampleData(sample, 0)
+            if (size < 0) break
+            val timeUs = extractor.sampleTime
+            if (timeUs < 0L || timeUs >= audioDurationUs) break
+            info.set(0, size, timeUs, extractor.sampleFlags)
+            sample.position(0)
+            sample.limit(size)
+            muxer?.writeSampleData(audioTrackIndex, sample, info)
+            extractor.advance()
         }
     }
 
@@ -262,6 +303,10 @@ class NativeVideoEncoder(
         try { if (muxerStarted) muxer?.stop() } catch (_: Exception) {}
         muxer?.release()
         muxer = null
+        try { audioExtractor?.release() } catch (_: Exception) {}
+        audioExtractor = null
+        audioFormat = null
+        audioFile?.delete()
         muxerStarted = false
         started = false
     }
