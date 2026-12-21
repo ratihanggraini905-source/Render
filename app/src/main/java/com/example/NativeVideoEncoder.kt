@@ -17,8 +17,8 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 
 /**
- * First native-render building block: timestamped AVC frames rendered through EGL
- * directly into MediaCodec's input Surface and muxed into an MP4 video track.
+ * Native AVC video encoder: timestamped EGL frames are encoded directly to MP4.
+ * An optional AAC track is muxed with the same project timeline.
  *
  * Optional AAC audio is muxed with timestamped AVC frames. Callers feed monotonic timestamps.
  */
