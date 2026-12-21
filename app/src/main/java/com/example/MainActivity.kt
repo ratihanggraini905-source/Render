@@ -381,7 +381,7 @@ class MainActivity : ComponentActivity() {
             audioBitrateKbps: Int,
             audioGain: Float,
             durationSeconds: Float,
-            audioId: String,
+            audioTimelineJson: String,
             title: String,
             codecName: String,
             callbackId: String
@@ -396,12 +396,26 @@ class MainActivity : ComponentActivity() {
                     }
                     require(fps in 1..60) { "FPS tidak didukung" }
                     val durationUs = (durationSeconds.coerceIn(0.1f, 600f) * 1_000_000L).toLong()
-                    val audioUri = audioId.takeIf { it.isNotBlank() }?.let {
-                        importedMediaUris[it] ?: error("Sumber audio timeline tidak ditemukan. Impor ulang audio.")
+                    val audioJson = org.json.JSONArray(audioTimelineJson)
+                    val audioClips = ArrayList<AudioTimelineClip>(audioJson.length())
+                    for (index in 0 until audioJson.length()) {
+                        val clip = audioJson.getJSONObject(index)
+                        val id = clip.getString("id")
+                        val source = importedMediaUris[id]
+                            ?: error("Sumber audio timeline tidak ditemukan. Impor ulang audio.")
+                        audioClips += AudioTimelineClip(
+                            source = source,
+                            startTimeUs = (clip.optDouble("startTime", 0.0) * 1_000_000.0).toLong(),
+                            trimStartUs = (clip.optDouble("trimStart", 0.0) * 1_000_000.0).toLong(),
+                            trimEndUs = (clip.optDouble("trimEnd", 0.0) * 1_000_000.0).toLong(),
+                            gain = clip.optDouble("gain", 1.0).toFloat()
+                        )
                     }
-                    if (audioUri != null) {
-                        audioTemp = File(cacheDir, "native-audio-${System.nanoTime()}.m4a")
-                        NativeAudioTranscoder.transcode(this@MainActivity, audioUri, audioTemp, durationUs, audioBitrateKbps * 1000, audioGain)
+                    if (audioClips.isNotEmpty()) {
+                        audioTemp = File(cacheDir, "native-audio-mix-${System.nanoTime()}.m4a")
+                        NativeAudioTimelineMixer.mixToAac(
+                            this@MainActivity, audioClips, audioTemp, durationUs, audioBitrateKbps * 1000
+                        )
                     }
                     check(!nativeRenderCancelled.get()) { "Ekspor dibatalkan" }
                     val safeTitle = title.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80).ifBlank { "fast-render-studio" }
