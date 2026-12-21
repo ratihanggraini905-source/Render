@@ -9,9 +9,13 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
+import android.webkit.WebResourceResponse
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertArrayEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -22,6 +26,61 @@ import kotlin.math.sin
 
 @RunWith(AndroidJUnit4::class)
 class NativeRenderPipelineInstrumentedTest {
+    @Test(timeout = 30_000)
+    fun importedAndroidMediaSupportsByteRangeRequests() {
+        val file = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "range-fixture.bin")
+        val payload = "0123456789".toByteArray(Charsets.UTF_8)
+        file.writeBytes(payload)
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                val uri = Uri.fromFile(file)
+                val key = "range-test-media"
+                fun request(range: String?): WebResourceResponse {
+                    var response: WebResourceResponse? = null
+                    scenario.onActivity { activity ->
+                        val field = MainActivity::class.java.getDeclaredField("importedMediaUris")
+                        field.isAccessible = true
+                        @Suppress("UNCHECKED_CAST")
+                        val media = field.get(activity) as java.util.concurrent.ConcurrentHashMap<String, Uri>
+                        media[key] = uri
+                        response = activity.openImportedMedia(key, range)
+                    }
+                    return checkNotNull(response) { "Media range response was not returned" }
+                }
+
+                val first = request("bytes=0-3")
+                assertEquals(206, first.statusCode)
+                assertEquals("bytes 0-3/10", first.responseHeaders?.get("Content-Range"))
+                assertArrayEquals("0123".toByteArray(Charsets.UTF_8), first.data.readBytes())
+                first.data.close()
+
+                val openEnded = request("bytes=4-")
+                assertEquals(206, openEnded.statusCode)
+                assertEquals("bytes 4-9/10", openEnded.responseHeaders?.get("Content-Range"))
+                assertArrayEquals("456789".toByteArray(Charsets.UTF_8), openEnded.data.readBytes())
+                openEnded.data.close()
+
+                val suffix = request("bytes=-3")
+                assertEquals(206, suffix.statusCode)
+                assertEquals("bytes 7-9/10", suffix.responseHeaders?.get("Content-Range"))
+                assertArrayEquals("789".toByteArray(Charsets.UTF_8), suffix.data.readBytes())
+                suffix.data.close()
+
+                val invalid = request("bytes=20-30")
+                assertEquals(416, invalid.statusCode)
+                assertEquals("bytes */10", invalid.responseHeaders?.get("Content-Range"))
+                invalid.data.close()
+
+                val full = request(null)
+                assertEquals(200, full.statusCode)
+                assertArrayEquals(payload, full.data.readBytes())
+                full.data.close()
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
     @Test(timeout = 120_000)
     fun nativeTimelineVideoAndTranscodedAudioProducePlayableMp4Tracks() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
