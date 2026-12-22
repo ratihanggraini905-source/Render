@@ -2080,12 +2080,12 @@
         catch (error) { clearTimeout(timer); nativeRenderWaiters.delete(callbackId); reject(error); }
       });
     }
-    function settleNativeCallback(callbackId, error) {
+    function settleNativeCallback(callbackId, error, result) {
       const waiter = nativeRenderWaiters.get(callbackId);
       if (!waiter) return;
       nativeRenderWaiters.delete(callbackId);
       clearTimeout(waiter.timer);
-      if (error) waiter.reject(new Error(String(error))); else waiter.resolve();
+      if (error) waiter.reject(new Error(String(error))); else waiter.resolve(result || undefined);
     }
     window.onNativeRenderStarted = settleNativeCallback;
     window.onNativeFrameComplete = settleNativeCallback;
@@ -2229,14 +2229,14 @@
         if (gpuEligible && window.Android && typeof window.Android.renderNativeGpuVideo === 'function') {
           try {
             status.textContent = 'Menyiapkan decoder MediaCodec dan jalur GPU-to-GPU...';
-            await waitForNativeCallback(
+            const gpuDiagnostic = await waitForNativeCallback(
               'renderNativeGpuVideo', gpuVideoLayer.mediaId, width, outHeight, fps,
               bitrate, audioBitrateKbps, audioGain, duration, state.activeAudioId || '',
               title, (codecCaps && codecCaps.name) || ''
             );
             bar.style.width = '100%';
             pct.textContent = '100%';
-            status.textContent = 'GPU-to-GPU aktif: video diproses langsung dari decoder ke encoder MP4.';
+            status.textContent = 'GPU-to-GPU aktif • ' + (gpuDiagnostic || 'decoder dan encoder hardware terverifikasi') + '.';
             showToast('Render GPU-to-GPU selesai. MP4 tersimpan di Galeri.');
             return;
           } catch (gpuError) {
@@ -2244,7 +2244,8 @@
             if (gpuMessage.toLowerCase().includes('dibatalkan')) throw gpuError;
             // Any unsupported decoder/driver/format failure safely falls back to
             // the established Canvas compositor instead of failing the user's export.
-            status.textContent = 'Jalur GPU langsung tidak tersedia untuk file/perangkat ini. Beralih ke render kompatibel...';
+            status.textContent = 'GPU langsung gagal: ' + gpuMessage.slice(0, 140) + '. Beralih ke render kompatibel...';
+            showToast('GPU langsung gagal: ' + gpuMessage.slice(0, 90) + ' • renderer kompatibel digunakan');
           }
         }
         await waitForNativeCallback('startNativeRender', width, outHeight, fps, bitrate, audioBitrateKbps, audioGain, duration, state.activeAudioId || '', title, (codecCaps && codecCaps.name) || '');

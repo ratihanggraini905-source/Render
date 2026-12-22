@@ -402,6 +402,7 @@ class MainActivity : ComponentActivity() {
                 var audioTemp: File? = null
                 var output: File? = null
                 var encoder: NativeVideoEncoder? = null
+                var decoderDiagnostic = "decoder belum terpilih"
                 try {
                     check(nativeEncoder == null) { "Render native sedang berjalan" }
                     val videoUri = importedMediaUris[videoId]
@@ -446,6 +447,9 @@ class MainActivity : ComponentActivity() {
                         encoder = activeEncoder,
                         durationUs = durationUs,
                         isCancelled = { nativeRenderCancelled.get() },
+                        onDecoderSelected = { name, hardware ->
+                            decoderDiagnostic = "$name (hardware=$hardware)"
+                        },
                         onProgress = { progress ->
                             notifyWeb(
                                 "window.onNativeGpuRenderProgress && window.onNativeGpuRenderProgress(" +
@@ -458,7 +462,7 @@ class MainActivity : ComponentActivity() {
                     check(activeEncoder.selectedEncoderHardware) { "Encoder yang terpilih bukan hardware; jalur GPU-to-GPU dibatalkan" }
                     Log.i(
                         "NativeGpuRender",
-                        "GPU-to-GPU session valid: decoder hardware terpilih (lihat log NativeGpuRender), encoder=${activeEncoder.selectedEncoderName}, frames=$frames"
+                        "GPU-to-GPU session valid: decoder=$decoderDiagnostic, encoder=${activeEncoder.selectedEncoderName}, frames=$frames"
                     )
                     activeEncoder.finish()
                     nativeEncoder = null
@@ -466,15 +470,18 @@ class MainActivity : ComponentActivity() {
                     saveVideoFileToGallery(outputFile, nativeRenderTitle)
                     outputFile.delete()
                     output = null
+                    val successDiagnostic = "decoder=$decoderDiagnostic; encoder=${activeEncoder.selectedEncoderName}; frames=$frames"
                     notifyWeb(
                         "window.onNativeGpuRenderFinished && window.onNativeGpuRenderFinished(" +
-                            org.json.JSONObject.quote(callbackId) + ", null);"
+                            org.json.JSONObject.quote(callbackId) + ", null, " +
+                            org.json.JSONObject.quote(successDiagnostic) + ");"
                     )
                 } catch (error: Throwable) {
                     try { encoder?.close() } catch (_: Exception) {}
                     nativeEncoder = null
                     output?.delete()
                     val message = error.message ?: "Render GPU langsung gagal"
+                    Log.e("NativeGpuRender", "GPU-to-GPU gagal; decoder=$decoderDiagnostic", error)
                     notifyWeb(
                         "window.onNativeGpuRenderFinished && window.onNativeGpuRenderFinished(" +
                             org.json.JSONObject.quote(callbackId) + ", " +

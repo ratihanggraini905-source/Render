@@ -23,7 +23,8 @@ object NativeVideoDecoder {
         durationUs: Long,
         isCancelled: () -> Boolean,
         requireHardwareDecoder: Boolean = true,
-        onProgress: (Int) -> Unit = {}
+        onProgress: (Int) -> Unit = {},
+        onDecoderSelected: (String, Boolean) -> Unit = { _, _ -> }
     ): Int {
         require(durationUs > 0L) { "Durasi video GPU tidak valid" }
         val extractor = MediaExtractor()
@@ -94,10 +95,13 @@ object NativeVideoDecoder {
                     attempt.start()
                     decoder = attempt
                     started = true
+                    val hardwareDecoder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                        candidate.isHardwareAccelerated && !candidate.isSoftwareOnly
                     Log.i(
                         "NativeGpuRender",
-                        "Decoder terpilih: ${candidate.name}; hardware=${Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && candidate.isHardwareAccelerated && !candidate.isSoftwareOnly}; mime=$mime; size=${sourceWidth}x$sourceHeight"
+                        "Decoder terpilih: ${candidate.name}; hardware=$hardwareDecoder; mime=$mime; size=${sourceWidth}x$sourceHeight"
                     )
+                    onDecoderSelected(candidate.name, hardwareDecoder)
                     break
                 } catch (error: Throwable) {
                     lastDecoderError = error
