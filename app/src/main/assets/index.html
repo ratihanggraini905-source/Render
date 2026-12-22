@@ -474,15 +474,6 @@
       </div>
 
       <div class="dark-card rounded-xl p-2.5 space-y-2 text-[10px]">
-        <div class="mb-2">
-          <label for="renderSpeedMode" class="text-muted-gold font-semibold block mb-0.5">Mode Render</label>
-          <select id="renderSpeedMode" class="w-full rounded px-2 py-1.5 text-[11px] font-semibold text-[#fbe89e]">
-            <option value="fast" selected>FAST GPU — Prioritas kecepatan</option>
-            <option value="balanced">BALANCED — Seimbang</option>
-            <option value="quality">HIGH QUALITY — Prioritas kualitas</option>
-          </select>
-          <p id="renderSpeedModeHint" class="text-[8px] text-muted-gold mt-1">720p • 24 FPS • bitrate 3 Mbps • AAC 128 kbps. Encoder hardware Android digunakan bila tersedia.</p>
-        </div>
         <div class="grid grid-cols-2 gap-2">
           <div>
             <div class="text-muted-gold mb-1">Mode</div>
@@ -676,6 +667,15 @@
         <button id="btnCloseRender" class="dark-btn w-6 h-6 rounded-full text-xs flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
       </div>
 
+        <div class="mb-2">
+          <label for="renderSpeedMode" class="text-muted-gold font-semibold block mb-0.5">Mode Render</label>
+          <select id="renderSpeedMode" class="w-full rounded px-2 py-1.5 text-[11px] font-semibold text-[#fbe89e]">
+            <option value="fast" selected>FAST GPU — Prioritas kecepatan</option>
+            <option value="balanced">BALANCED — Seimbang</option>
+            <option value="quality">HIGH QUALITY — Prioritas kualitas</option>
+          </select>
+          <p id="renderSpeedModeHint" class="text-[8px] text-muted-gold mt-1">720p • 24 FPS • bitrate 3 Mbps • AAC 128 kbps. Encoder hardware Android digunakan bila tersedia.</p>
+        </div>
       <!-- 2-COLUMN SETTINGS GRID -->
       <div class="grid grid-cols-2 gap-2">
         <!-- Kolom Kiri -->
@@ -733,7 +733,7 @@
             </div>
             <div>
               <label class="text-muted-gold font-semibold block mb-0.5">Audio Quality</label>
-              <select id="renderAudioQuality" class="w-full rounded px-1.5 py-1 text-[10px]"><option value="192" selected>192 kbps</option><option value="320">320 kbps</option></select>
+              <select id="renderAudioQuality" class="w-full rounded px-1.5 py-1 text-[10px]"><option value="128">128 kbps</option><option value="192" selected>192 kbps</option><option value="320">320 kbps</option></select>
             </div>
           </div>
           <div class="grid grid-cols-2 gap-1">
