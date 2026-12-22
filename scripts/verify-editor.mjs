@@ -27,7 +27,7 @@ const required = [
   "const mode=state.viz.mode||'bars'", "const anim = layer.anim || 'none'",
   'renderResolution', 'renderFps', 'renderAspect', 'renderVideoQuality',
   'renderAudioQuality', 'renderBitrateSlider', 'const restore =',
-  'function syncVideoLayers(', 'syncVideoLayers(state.currentTime, state.isPlaying)',
+  'function syncVideoLayers(', 'if (state.isPlaying) syncVideoLayers(state.currentTime, true)', 'syncVideoLayers(state.currentTime, false)',
   'function waitForRenderMediaReady(', 'async function seekTimelineVideos(',
   'waitForNativeCallback(\'submitNativeFrame\'', 'waitForNativeCallback(\'finishNativeRender\'',
   'async function sampleTimelineAudio(projectTime, samplePlaybackRate = 1)', 'audioEngine.offlineFreqData = null',
@@ -67,8 +67,8 @@ assert.ok(html.includes('window.onNativeFrameComplete') && html.includes('waitFo
 assert.ok(!html.includes('new MediaRecorder(') && !html.includes('canvas.captureStream('), 'Legacy WebView MediaRecorder export must be removed');
 assert.ok(!mainActivity.includes('fun saveRenderedVideo(') && !mainActivity.includes('saveVideoToGallery(videoBytes'), 'Legacy base64 MP4 save bridge must be removed');
 assert.ok(!html.includes('<option value="h265">'), 'Unsupported H.265 option must not be offered');
-assert.ok(html.includes('function presetIconMarkup('), 'RGB preset choices must render visual previews');
-assert.ok(html.includes('.viz-preview-svg rect') && html.includes('@keyframes vizPreviewBar'), 'RGB preset thumbnails must animate vertically');
+assert.ok(html.includes('function presetIconMarkup(index)') && html.includes('String(index + 1).padStart(2, \'0\')'), 'RGB preset choices must use lightweight numeric labels');
+assert.ok(html.includes('PRESET ${i + 1}') && html.includes('text-lg font-bold'), 'RGB preset choices must display readable numeric labels');
 assert.ok(html.includes('#presetGrid {') && html.includes('max-height: 240px;'), 'RGB preset list must have an independently bounded scroll area');
 assert.ok(html.includes('overflow-y: auto;') && html.includes('overscroll-behavior-y: contain;'), 'RGB preset scrolling must stay inside its own panel');
 assert.ok(html.includes('touch-action: pan-y;'), 'RGB preset list must accept vertical touch scrolling');
@@ -79,7 +79,6 @@ assert.ok(html.includes('const data=hasActiveAudio?audioEngine.getFreq():null'),
 assert.ok(html.includes('height: 100%;') && html.includes('overflow: hidden;'), 'Editor shell must stay inside the viewport instead of moving as one long page');
 assert.ok(html.includes('flex: 0 0 clamp(230px, 38dvh, 420px);'), 'Editor preview must retain a stable viewport slot');
 assert.ok(html.includes('flex: 1 1 0%;') && html.includes('min-height: 0;') && html.includes('height: auto;'), 'Active tool panel must own the remaining scrollable height');
-assert.ok(html.includes('@keyframes vizPreviewGroup'), 'Non-bar preset artwork must also have visible motion');
 assert.ok(html.includes('grid.scrollTop = previousScrollTop;'), 'Selecting a preset must preserve the preset-list scroll position');
 
 const presetModesMatch = html.match(/const presetModes = \[(.*?)\];/s);
