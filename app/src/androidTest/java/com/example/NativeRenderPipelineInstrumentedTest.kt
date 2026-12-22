@@ -61,7 +61,7 @@ class NativeRenderPipelineInstrumentedTest {
                         latch.countDown()
                     } else {
                         webView.evaluateJavascript(
-                            "(function(){var b=document.body;var h=document.querySelector('.luxury-header');var r=h?h.getBoundingClientRect():null;return JSON.stringify({ready:document.readyState,title:document.title,editor:!!document.getElementById('btnOpenRender'),bodyWidth:b?b.clientWidth:0,bodyHeight:b?b.clientHeight:0,headerWidth:r?r.width:0,headerHeight:r?r.height:0,visibility:b?getComputedStyle(b).visibility:'missing'})})()"
+                            "(function(){var b=document.body;var h=document.querySelector('.luxury-header');var r=h?h.getBoundingClientRect():null;return document.readyState==='complete'&&!!document.getElementById('btnOpenRender')&&!!b&&b.clientWidth>0&&b.clientHeight>0&&!!r&&r.width>0&&r.height>0&&getComputedStyle(b).visibility==='visible'?'READY':'WAIT'})()"
                         ) { value ->
                             pageState = value
                             latch.countDown()
@@ -69,16 +69,10 @@ class NativeRenderPipelineInstrumentedTest {
                     }
                 }
                 latch.await(1, TimeUnit.SECONDS)
-                if (pageState?.contains("\\"editor\\":true") == true &&
-                    pageState?.contains("\\"headerHeight\\":0") == false) return@use
+                if (pageState == "\"READY\"") return@use
                 SystemClock.sleep(250)
             }
-            assertTrue("Editor WebView did not expose a visible startup UI: $pageState",
-                pageState?.contains("\\"editor\\":true") == true &&
-                pageState?.contains("\\"bodyWidth\\":0") == false &&
-                pageState?.contains("\\"bodyHeight\\":0") == false &&
-                pageState?.contains("\\"headerHeight\\":0") == false &&
-                pageState?.contains("\\"visibility\\":\\"visible\\"") == true)
+            assertTrue("Editor WebView did not expose a visible startup UI: $pageState", pageState == "\"READY\"")
         }
     }
 
