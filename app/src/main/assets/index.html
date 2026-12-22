@@ -2070,7 +2070,7 @@
     function waitForNativeCallback(method, ...args) {
       const callbackId = 'native_render_' + (++nativeRenderSequence);
       return new Promise((resolve, reject) => {
-        const timeoutMs = method === 'submitNativeFrame' ? 60000 : method === 'renderNativeGpuVideo' ? 660000 : 180000;
+        const timeoutMs = method === 'submitNativeFrame' ? 60000 : (method === 'renderNativeGpuVideo' || method === 'renderNativeStillImage') ? 660000 : 180000;
         const timer = setTimeout(() => {
           nativeRenderWaiters.delete(callbackId);
           reject(new Error('Timeout menunggu respons encoder native.'));
@@ -2228,6 +2228,37 @@
         // for a single full-frame video layer with no Canvas overlays. Complex
         // projects keep the established compositor path so visual output is preserved.
         const visibleLayers = state.layers.filter(layer => layer.visible);
+        const gpuImageLayer = visibleLayers.length === 1 && visibleLayers[0].type === 'image'
+          ? visibleLayers[0] : null;
+        const gpuImageItem = gpuImageLayer && mediaRegistry.get(gpuImageLayer.mediaId);
+        const gpuImage = gpuImageItem && gpuImageItem.el;
+        const stillImageEligible = !!gpuImageLayer && !!gpuImage &&
+          !state.viz.enabled &&
+          !!(codecCaps && codecCaps.hardwareAccelerated === true) &&
+          Math.abs(Number(gpuImageLayer.startTime) || 0) < 0.001 &&
+          Number(gpuImageLayer.duration) >= duration - 0.05;
+        if (stillImageEligible && window.Android && typeof window.Android.renderNativeStillImage === 'function') {
+          try {
+            status.textContent = 'Menggambar gambar sekali dan mengunggah tekstur ke GPU...';
+            drawFrame(ctx, width, outHeight, 0, true, true);
+            const stillFrame = canvas.toDataURL('image/jpeg', frameTransferQuality);
+            const stillDiagnostic = await waitForNativeCallback(
+              'renderNativeStillImage', stillFrame, width, outHeight, fps,
+              bitrate, audioBitrateKbps, audioGain, duration, state.activeAudioId || '',
+              title, (codecCaps && codecCaps.name) || ''
+            );
+            bar.style.width = '100%';
+            pct.textContent = '100%';
+            status.textContent = 'GPU still-image aktif • ' + (stillDiagnostic || 'tekstur gambar diunggah sekali') + '.';
+            showToast('Render gambar GPU selesai. MP4 tersimpan di Galeri.');
+            return;
+          } catch (stillError) {
+            const stillMessage = String(stillError && stillError.message || stillError);
+            if (stillMessage.toLowerCase().includes('dibatalkan')) throw stillError;
+            status.textContent = 'GPU gambar gagal: ' + stillMessage.slice(0, 140) + '. Beralih ke render kompatibel...';
+            showToast('GPU gambar gagal • renderer kompatibel digunakan');
+          }
+        }
         const gpuVideoLayer = visibleLayers.length === 1 && visibleLayers[0].type === 'video'
           ? visibleLayers[0] : null;
         const gpuVideoItem = gpuVideoLayer && mediaRegistry.get(gpuVideoLayer.mediaId);
