@@ -76,6 +76,11 @@ assert.ok(html.includes('.viz-overlay-pick svg rect'), 'Overlay visualizer thumb
 assert.ok(html.includes('performance.now()*.001'), 'Idle visualizer animation must use a live clock');
 assert.ok(html.includes('(!state.isRendering && state.viz.enabled)'), 'Enabled visualizer must repaint while the editor is idle');
 assert.ok(html.includes('const data=hasActiveAudio?audioEngine.getFreq():null'), 'Idle visualizer must use animated fallback values without active audio');
+assert.ok(html.includes('height: 100%;') && html.includes('overflow: hidden;'), 'Editor shell must stay inside the viewport instead of moving as one long page');
+assert.ok(html.includes('flex: 0 0 clamp(230px, 38dvh, 420px);'), 'Editor preview must retain a stable viewport slot');
+assert.ok(html.includes('flex: 1 1 0%;') && html.includes('min-height: 0;') && html.includes('height: auto;'), 'Active tool panel must own the remaining scrollable height');
+assert.ok(html.includes('@keyframes vizPreviewGroup'), 'Non-bar preset artwork must also have visible motion');
+assert.ok(html.includes('grid.scrollTop = previousScrollTop;'), 'Selecting a preset must preserve the preset-list scroll position');
 
 const presetModesMatch = html.match(/const presetModes = \[(.*?)\];/s);
 assert.ok(presetModesMatch, 'Expected the 40 RGB preset mode list');
