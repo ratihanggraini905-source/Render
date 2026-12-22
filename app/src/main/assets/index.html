@@ -45,6 +45,23 @@
       flex-direction: column;
     }
 
+    /* Android WebView can resolve body height:100% to zero while the
+       document root already has a valid viewport. Pin the editor shell
+       to the actual visual viewport so flex children receive real height. */
+    html {
+      height: 100%;
+      min-height: 100%;
+      overflow: hidden;
+    }
+
+    body {
+      height: 100dvh;
+      min-height: 100dvh;
+      max-height: 100dvh;
+      overflow: hidden;
+      flex: 0 0 100dvh;
+    }
+
     .text-muted-gold {
       color: #d6c38d;
     }
