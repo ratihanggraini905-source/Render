@@ -67,6 +67,12 @@ object NativeAudioTranscoder {
             var lastProgressNanos = System.nanoTime()
             val stallTimeoutNanos = 30_000_000_000L
 
+            fun ensureCodecProgress() {
+                check(System.nanoTime() - lastProgressNanos < stallTimeoutNanos) {
+                    "Timeout 30 detik: proses konversi audio AAC tidak menerima data dari codec"
+                }
+            }
+
             fun drainAacOutput() {
                 while (!encoderOutputDone) {
                     val outputIndex = encoder!!.dequeueOutputBuffer(encodeInfo, 0L)
@@ -135,7 +141,13 @@ object NativeAudioTranscoder {
                                 var consumedBytes = 0
                                 while (pcm.hasRemaining()) {
                                     val encoderInput = encoder!!.dequeueInputBuffer(10_000L)
-                                    if (encoderInput < 0) { drainAacOutput(); continue }
+                                    if (encoderInput < 0) {
+                                        drainAacOutput()
+                                        // This inner loop used to bypass the outer watchdog when
+                                        // a vendor AAC encoder stopped accepting PCM input.
+                                        ensureCodecProgress()
+                                        continue
+                                    }
                                     val target = encoder!!.getInputBuffer(encoderInput) ?: error("Input AAC tidak tersedia")
                                     target.clear()
                                     var chunkSize = minOf(pcm.remaining(), target.remaining())
@@ -169,6 +181,12 @@ object NativeAudioTranscoder {
                                             encoder!!.queueInputBuffer(encoderInput, 0, 0, maxDurationUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                                             queued = true
                                             encoderInputDone = true
+                                            lastProgressNanos = System.nanoTime()
+                                        } else {
+                                            // Bound the EOS hand-off too; some codec implementations
+                                            // never return another input buffer after decoder EOS.
+                                            drainAacOutput()
+                                            ensureCodecProgress()
                                         }
                                     }
                                 }
