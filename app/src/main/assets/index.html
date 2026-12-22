@@ -2238,10 +2238,11 @@
             showToast('Render GPU-to-GPU selesai. MP4 tersimpan di Galeri.');
             return;
           } catch (gpuError) {
-            if (!String(gpuError && gpuError.message || gpuError).includes('jalur render kompatibel')) {
-              throw gpuError;
-            }
-            status.textContent = 'Format video tidak cocok untuk GPU langsung. Beralih ke render kompatibel...';
+            const gpuMessage = String(gpuError && gpuError.message || gpuError);
+            if (gpuMessage.toLowerCase().includes('dibatalkan')) throw gpuError;
+            // Any unsupported decoder/driver/format failure safely falls back to
+            // the established Canvas compositor instead of failing the user's export.
+            status.textContent = 'Jalur GPU langsung tidak tersedia untuk file/perangkat ini. Beralih ke render kompatibel...';
           }
         }
         await waitForNativeCallback('startNativeRender', width, outHeight, fps, bitrate, audioBitrateKbps, audioGain, duration, state.activeAudioId || '', title, (codecCaps && codecCaps.name) || '');
