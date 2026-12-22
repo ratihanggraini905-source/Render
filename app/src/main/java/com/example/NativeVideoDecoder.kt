@@ -2,9 +2,11 @@ package com.example
 
 import android.content.Context
 import android.media.MediaCodec
+import android.media.MediaCodecList
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import android.os.Build
 import android.view.Surface
 import java.util.concurrent.TimeUnit
 
@@ -19,6 +21,7 @@ object NativeVideoDecoder {
         encoder: NativeVideoEncoder,
         durationUs: Long,
         isCancelled: () -> Boolean,
+        requireHardwareDecoder: Boolean = true,
         onProgress: (Int) -> Unit = {}
     ): Int {
         require(durationUs > 0L) { "Durasi video GPU tidak valid" }
@@ -51,7 +54,19 @@ object NativeVideoDecoder {
             extractor.selectTrack(videoTrack)
             extractor.seekTo(0L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
             inputSurface = encoder.createDecoderInputSurface()
-            decoder = MediaCodec.createDecoderByType(mime)
+            val decoderInfos = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+                .filter { info ->
+                    !info.isEncoder && info.supportedTypes.any { it.equals(mime, ignoreCase = true) }
+                }
+            val decoderInfo = if (requireHardwareDecoder) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) null
+                else decoderInfos.firstOrNull { it.isHardwareAccelerated && !it.isSoftwareOnly }
+            } else {
+                decoderInfos.firstOrNull()
+            } ?: error(
+                "Hardware decoder untuk $mime tidak tersedia; gunakan jalur render kompatibel"
+            )
+            decoder = MediaCodec.createByCodecName(decoderInfo.name)
             decoder.configure(format, inputSurface, null, 0)
             decoder.start()
             started = true
