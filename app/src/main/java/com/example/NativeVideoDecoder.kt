@@ -154,7 +154,7 @@ object NativeVideoDecoder {
                 try { decoder?.stop() } catch (_: Exception) {}
             }
             try { decoder?.release() } catch (_: Exception) {}
-            try { inputSurface?.release() } catch (_: Exception) {}
+            // The encoder owns this Surface and releases it with its EGL resources.
             extractor.release()
         }
     }
