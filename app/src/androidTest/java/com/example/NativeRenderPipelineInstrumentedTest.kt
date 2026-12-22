@@ -61,9 +61,15 @@ class NativeRenderPipelineInstrumentedTest {
                         latch.countDown()
                     } else {
                         webView.evaluateJavascript(
-                            "(function(){var b=document.body;var h=document.querySelector('.luxury-header');var r=h?h.getBoundingClientRect():null;return document.readyState==='complete'&&!!document.getElementById('btnOpenRender')&&!!b&&b.clientWidth>0&&b.clientHeight>0&&!!r&&r.width>0&&r.height>0&&getComputedStyle(b).visibility==='visible'?'READY':'WAIT'})()"
+                            "(function(){var d=document.documentElement,b=document.body,h=document.querySelector('.luxury-header'),r=h?h.getBoundingClientRect():null;return document.readyState==='complete'&&window.innerHeight>0&&!!d&&d.clientHeight>0&&!!document.getElementById('btnOpenRender')&&!!b&&b.clientWidth>0&&b.clientHeight>0&&!!r&&r.width>0&&r.height>0&&getComputedStyle(b).visibility==='visible'?'READY':'WAIT'})()"
                         ) { value ->
-                            pageState = value
+                            val nativeReady = webView.width > 0 && webView.height > 0 &&
+                                webView.measuredWidth > 0 && webView.measuredHeight > 0
+                            pageState = if (value == "\"READY\"" && nativeReady) {
+                                "\"READY\""
+                            } else {
+                                "WAIT native=${webView.width}x${webView.height} measured=${webView.measuredWidth}x${webView.measuredHeight} js=$value"
+                            }
                             latch.countDown()
                         }
                     }
