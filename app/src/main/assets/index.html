@@ -2184,6 +2184,8 @@
       } finally { state.isRendering = false; state.isPlaying = false; syncVideoLayers(state.currentTime, false); restore(); }
     }
     let lastIdleVisualizerFrameAt = 0;
+    let lastPlaybackPreviewFrameAt = 0;
+    let lastLiveAudioFrameAt = 0;
     function loop(now) {
       if (state.isPlaying) {
         const dt = (now - (state.lastFrameTime || now)) / 1000;
@@ -2200,16 +2202,21 @@
           }
         }
       }
-      // Video elements only need continuous synchronization during playback.
-      // While paused, timeline seek handlers already synchronize the requested frame;
-      // scanning every video layer on every animation callback only wastes CPU.
-      if (state.isPlaying) syncVideoLayers(state.currentTime, true);
+      // Cap editor preview work at 30 fps on mobile. Audio playback remains native;
+      // reducing canvas paints and video-layer scans prevents the UI thread from
+      // competing with WebView media decoding and audio output.
+      const playbackPreviewFrameDue = state.isPlaying && (now - lastPlaybackPreviewFrameAt >= 33);
+      if (playbackPreviewFrameDue) {
+        lastPlaybackPreviewFrameAt = now;
+        syncVideoLayers(state.currentTime, true);
+      }
       const liveAudio = !state.isRendering && !!(audioEngine.micStream || (state.audioEl && !state.audioEl.paused && !state.audioEl.ended));
-      // While paused, keep the idle visualizer alive at 15 fps instead of
-      // repainting the full editor canvas on every 60 Hz animation callback.
+      const liveAudioFrameDue = liveAudio && (now - lastLiveAudioFrameAt >= 33);
+      if (liveAudioFrameDue) lastLiveAudioFrameAt = now;
+      // Keep the idle visualizer at 15 fps while paused.
       const idleVisualizerFrameDue = !state.isRendering && state.viz.enabled &&
         !state.isPlaying && !liveAudio && (now - lastIdleVisualizerFrameAt >= 66);
-      if (state.isPlaying || liveAudio || idleVisualizerFrameDue) {
+      if (playbackPreviewFrameDue || liveAudioFrameDue || idleVisualizerFrameDue) {
         if (idleVisualizerFrameDue) lastIdleVisualizerFrameAt = now;
         document.getElementById('timeDisplay').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(Math.ceil(state.duration))}`;
         document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(Math.ceil(state.duration))}`;
