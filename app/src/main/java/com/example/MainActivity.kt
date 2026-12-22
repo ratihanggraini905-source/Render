@@ -500,6 +500,114 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun renderNativeStillImage(
+            base64Frame: String,
+            width: Int,
+            height: Int,
+            fps: Int,
+            bitrateMbps: Float,
+            audioBitrateKbps: Int,
+            audioGain: Float,
+            durationSeconds: Float,
+            audioId: String,
+            title: String,
+            codecName: String,
+            callbackId: String
+        ) {
+            nativeRenderCancelled.set(false)
+            nativeRenderExecutor.execute {
+                var audioTemp: File? = null
+                var output: File? = null
+                var encoder: NativeVideoEncoder? = null
+                var bitmap: android.graphics.Bitmap? = null
+                try {
+                    check(nativeEncoder == null) { "Render native sedang berjalan" }
+                    require(width in 2..3840 && height in 2..3840 && width % 2 == 0 && height % 2 == 0) {
+                        "Resolusi render tidak valid"
+                    }
+                    require(fps in 1..60) { "FPS tidak didukung" }
+                    val payload = base64Frame.substringAfter(',', base64Frame)
+                    require(payload.length <= 16_000_000) { "Gambar sumber terlalu besar untuk jalur GPU langsung" }
+                    val bytes = android.util.Base64.decode(payload, android.util.Base64.DEFAULT)
+                    bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        ?: error("Gambar sumber tidak dapat dibaca")
+                    require(bitmap!!.width == width && bitmap!!.height == height) {
+                        "Ukuran gambar sumber tidak cocok dengan resolusi render"
+                    }
+                    val durationUs = (durationSeconds.coerceIn(0.1f, 600f) * 1_000_000L).toLong()
+                    val audioUri = audioId.takeIf { it.isNotBlank() }?.let {
+                        importedMediaUris[it] ?: error("Sumber audio timeline tidak ditemukan. Impor ulang audio.")
+                    }
+                    if (audioUri != null) {
+                        notifyWeb("window.onNativeGpuRenderStage && window.onNativeGpuRenderStage(" +
+                            org.json.JSONObject.quote(callbackId) + ", " +
+                            org.json.JSONObject.quote("audio") + ", " +
+                            org.json.JSONObject.quote("Mengonversi audio ke AAC") + ");")
+                        audioTemp = File(cacheDir, "native-still-audio-${System.nanoTime()}.m4a")
+                        NativeAudioTranscoder.transcode(
+                            this@MainActivity, audioUri, audioTemp, durationUs,
+                            audioBitrateKbps * 1000, audioGain
+                        )
+                    }
+                    check(!nativeRenderCancelled.get()) { "Ekspor dibatalkan" }
+                    val safeTitle = title.replace(Regex("[^A-Za-z0-9_-]"), "_")
+                        .take(80).ifBlank { "fast-render-studio" }
+                    nativeRenderTitle = safeTitle
+                    val outputFile = File(cacheDir, "native-still-${safeTitle}-${System.nanoTime()}.mp4")
+                    output = outputFile
+                    val activeEncoder = NativeVideoEncoder(
+                        outputFile, width, height, fps,
+                        (bitrateMbps.coerceIn(0.25f, 100f) * 1_000_000f).toInt(),
+                        audioTemp, durationUs, codecName,
+                        requireHardwareEncoder = true
+                    )
+                    encoder = activeEncoder
+                    notifyWeb("window.onNativeGpuRenderStage && window.onNativeGpuRenderStage(" +
+                        org.json.JSONObject.quote(callbackId) + ", " +
+                        org.json.JSONObject.quote("encoder") + ", " +
+                        org.json.JSONObject.quote("Membuka encoder hardware dan tekstur GPU") + ");")
+                    activeEncoder.start()
+                    nativeEncoder = activeEncoder
+                    val frames = activeEncoder.renderStaticBitmap(
+                        bitmap!!, durationUs, { nativeRenderCancelled.get() }
+                    ) { progress ->
+                        notifyWeb("window.onNativeGpuRenderProgress && window.onNativeGpuRenderProgress(" +
+                            org.json.JSONObject.quote(callbackId) + ", $progress);")
+                    }
+                    check(!nativeRenderCancelled.get()) { "Ekspor dibatalkan" }
+                    notifyWeb("window.onNativeGpuRenderStage && window.onNativeGpuRenderStage(" +
+                        org.json.JSONObject.quote(callbackId) + ", " +
+                        org.json.JSONObject.quote("finalize") + ", " +
+                        org.json.JSONObject.quote("Menyelesaikan encoding gambar dan MP4") + ");")
+                    activeEncoder.finish()
+                    nativeEncoder = null
+                    check(outputFile.exists() && outputFile.length() > 12L) { "MP4 gambar hasil render kosong" }
+                    notifyWeb("window.onNativeGpuRenderStage && window.onNativeGpuRenderStage(" +
+                        org.json.JSONObject.quote(callbackId) + ", " +
+                        org.json.JSONObject.quote("save") + ", " +
+                        org.json.JSONObject.quote("Menyimpan hasil MP4 ke Galeri") + ");")
+                    saveVideoFileToGallery(outputFile, nativeRenderTitle)
+                    outputFile.delete()
+                    output = null
+                    notifyWeb("window.onNativeGpuRenderFinished && window.onNativeGpuRenderFinished(" +
+                        org.json.JSONObject.quote(callbackId) + ", null, " +
+                        org.json.JSONObject.quote("still-image GPU; encoder=${activeEncoder.selectedEncoderName}; frames=$frames") + ");")
+                } catch (error: Throwable) {
+                    try { encoder?.close() } catch (_: Exception) {}
+                    nativeEncoder = null
+                    output?.delete()
+                    notifyWeb("window.onNativeGpuRenderFinished && window.onNativeGpuRenderFinished(" +
+                        org.json.JSONObject.quote(callbackId) + ", " +
+                        org.json.JSONObject.quote(error.message ?: "Render gambar GPU gagal") + ");")
+                } finally {
+                    if (bitmap != null && !bitmap!!.isRecycled) bitmap!!.recycle()
+                    if (nativeEncoder === encoder) nativeEncoder = null
+                    audioTemp?.delete()
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun startNativeRender(
             width: Int,
             height: Int,
