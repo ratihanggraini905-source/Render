@@ -425,18 +425,20 @@ class MainActivity : ComponentActivity() {
                     val safeTitle = title.replace(Regex("[^A-Za-z0-9_-]"), "_")
                         .take(80).ifBlank { "fast-render-studio" }
                     nativeRenderTitle = safeTitle
-                    output = File(cacheDir, "native-gpu-${safeTitle}-${System.nanoTime()}.mp4")
-                    encoder = NativeVideoEncoder(
-                        output, width, height, fps,
+                    val outputFile = File(cacheDir, "native-gpu-${safeTitle}-${System.nanoTime()}.mp4")
+                    output = outputFile
+                    val activeEncoder = NativeVideoEncoder(
+                        outputFile, width, height, fps,
                         (bitrateMbps.coerceIn(0.25f, 100f) * 1_000_000f).toInt(),
                         audioTemp, durationUs, codecName
                     )
-                    encoder.start()
-                    nativeEncoder = encoder
+                    encoder = activeEncoder
+                    activeEncoder.start()
+                    nativeEncoder = activeEncoder
                     val frames = NativeVideoDecoder.renderToEncoder(
                         context = this@MainActivity,
                         source = videoUri,
-                        encoder = encoder,
+                        encoder = activeEncoder,
                         durationUs = durationUs,
                         isCancelled = { nativeRenderCancelled.get() },
                         onProgress = { progress ->
@@ -448,11 +450,11 @@ class MainActivity : ComponentActivity() {
                     )
                     check(!nativeRenderCancelled.get()) { "Ekspor dibatalkan" }
                     check(frames > 0) { "Decoder GPU tidak menghasilkan frame" }
-                    encoder.finish()
+                    activeEncoder.finish()
                     nativeEncoder = null
-                    check(output.exists() && output.length() > 12L) { "MP4 GPU hasil render kosong" }
-                    saveVideoFileToGallery(output, nativeRenderTitle)
-                    output.delete()
+                    check(outputFile.exists() && outputFile.length() > 12L) { "MP4 GPU hasil render kosong" }
+                    saveVideoFileToGallery(outputFile, nativeRenderTitle)
+                    outputFile.delete()
                     output = null
                     notifyWeb(
                         "window.onNativeGpuRenderFinished && window.onNativeGpuRenderFinished(" +
