@@ -541,7 +541,7 @@ fun WebViewEditorScreen(
                         super.onReceivedError(view, request, error)
                         if (request?.isForMainFrame == true) {
                             Log.e("RenderWebView", "Main page load failed: ${error?.errorCode} ${error?.description} url=${request.url}")
-                            runOnUiThread {
+                            view.post {
                                 Toast.makeText(ctx, "Editor gagal dimuat. Tutup lalu buka kembali aplikasi.", Toast.LENGTH_LONG).show()
                             }
                         } else {
