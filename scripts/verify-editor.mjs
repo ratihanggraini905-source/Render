@@ -42,8 +42,8 @@ const required = [
   'getNativeEncoderCapabilities'
 ];
 for (const token of required) assert.ok(html.includes(token), `Missing feature contract: ${token}`);
-assert.ok(mainActivity.includes('NativeEncoderCapabilities.inspect()'), 'Missing Android bridge call to NativeEncoderCapabilities.inspect()');
-assert.ok(nativeEncoder.includes('object NativeEncoderCapabilities') && nativeEncoder.includes('fun inspect(): JSONObject'), 'Missing native encoder capability implementation');
+assert.ok(mainActivity.includes('NativeEncoderCapabilities.inspect(this@MainActivity)'), 'Missing Android bridge call to NativeEncoderCapabilities.inspect(context)');
+assert.ok(nativeEncoder.includes('object NativeEncoderCapabilities') && nativeEncoder.includes('fun inspect(context: Context): JSONObject'), 'Missing native encoder capability implementation');
 assert.ok(nativeEncoder.includes('COLOR_FormatSurface'), 'Native encoder probe must verify Surface input support');
 assert.ok(nativeVideoEncoder.includes('MediaCodecList(MediaCodecList.REGULAR_CODECS)') && nativeVideoEncoder.includes('MediaCodec.createByCodecName'), 'Native video encoder must enumerate and initialize compatible AVC MediaCodec encoders');
 assert.ok(nativeVideoEncoder.includes('createInputSurface()'), 'Native video encoder must use the codec input Surface');
