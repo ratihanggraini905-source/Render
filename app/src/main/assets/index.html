@@ -2172,7 +2172,9 @@
       const quality = document.getElementById('renderVideoQuality').value;
       // Match the intermediate JPEG payload to the selected output quality. Lower tiers
       // transfer fewer bytes through the WebView bridge; Ultra retains extra headroom.
-      const frameTransferQuality = ({low:0.78,medium:0.84,high:0.90,ultra:0.94})[quality] || 0.90;
+      // FAST/Low mode uses a smaller intermediate JPEG to reduce WebView bridge payload and per-frame transfer cost.
+      // Higher quality tiers retain their existing image fidelity.
+      const frameTransferQuality = ({low:0.70,medium:0.84,high:0.90,ultra:0.94})[quality] || 0.90;
       const qualityBitrate = ({low:3,medium:5,high:8,ultra:16})[quality] || 8;
       const requestedBitrate = Math.max(1, Math.min(20, parseFloat(document.getElementById('renderBitrateSlider').value) || qualityBitrate));
       const maxCodecBitrate = Number(codecCaps && codecCaps.maxBitrate) > 0 ? Number(codecCaps.maxBitrate) / 1000000 : 20;
