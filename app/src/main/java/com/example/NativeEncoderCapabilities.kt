@@ -1,5 +1,7 @@
 package com.example
 
+import android.app.ActivityManager
+import android.content.Context
 import android.media.MediaCodecList
 import android.media.MediaCodecInfo
 import android.os.Build
@@ -11,7 +13,7 @@ import org.json.JSONObject
  * This does not start an encoder or claim that native rendering is implemented.
  */
 object NativeEncoderCapabilities {
-    fun inspect(): JSONObject {
+    fun inspect(context: Context): JSONObject {
         val candidates = JSONArray()
         val codecs = try {
             MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos
@@ -67,6 +69,30 @@ object NativeEncoderCapabilities {
             it.optBoolean("hardwareAccelerated") && !it.optBoolean("softwareOnly")
         }
 
+        val hardwareDecoderCount = try {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.count { info ->
+                !info.isEncoder && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                    info.isHardwareAccelerated && !info.isSoftwareOnly &&
+                    info.supportedTypes.any { it.equals("video/avc", ignoreCase = true) }
+            }
+        } catch (_: Exception) { 0 }
+        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val memoryInfo = ActivityManager.MemoryInfo().also { activityManager.getMemoryInfo(it) }
+        val memoryClassMb = activityManager.memoryClass
+        val availableMemoryMb = memoryInfo.availMem / (1024L * 1024L)
+        val lowMemory = activityManager.isLowRamDevice ||
+            memoryClassMb <= 256 || availableMemoryMb < 512L
+        val glesVersion = try {
+            context.packageManager.systemAvailableFeatures
+                .firstOrNull { it.name == null && it.reqGlEsVersion > 0 }?.reqGlEsVersion ?: 0
+        } catch (_: Exception) { 0 }
+        val engine = when {
+            lowMemory -> "LOW_MEMORY"
+            hardwareSurfaceEncoderAvailable && hardwareDecoderCount > 0 && glesVersion >= 0x20000 -> "GPU_HARDWARE"
+            hardwareSurfaceEncoderAvailable -> "HARDWARE_CODEC"
+            else -> "SOFTWARE_FALLBACK"
+        }
+
         return JSONObject()
             .put("supported", best != null)
             .put("apiLevel", Build.VERSION.SDK_INT)
@@ -74,6 +100,12 @@ object NativeEncoderCapabilities {
             .put("selected", best ?: JSONObject.NULL)
             .put("codecs", candidates)
             .put("hardwareSurfaceEncoderAvailable", hardwareSurfaceEncoderAvailable)
+            .put("hardwareAvcDecoderCount", hardwareDecoderCount)
+            .put("glesVersion", glesVersion)
+            .put("memoryClassMb", memoryClassMb)
+            .put("availableMemoryMb", availableMemoryMb)
+            .put("lowMemory", lowMemory)
+            .put("recommendedEngine", engine)
             // Encoder presence alone cannot prove a usable decoder-to-encoder route.
             // The route is confirmed only after a real decode/encode session succeeds.
             .put("nativeRenderReady", false)
