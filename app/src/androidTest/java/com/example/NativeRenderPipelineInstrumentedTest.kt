@@ -13,7 +13,9 @@ import org.junit.runner.Description
 import org.junit.rules.TestWatcher
 import org.junit.Rule
 import android.util.Log
+import android.os.Build
 import android.os.SystemClock
+import android.media.MediaCodecList
 import android.webkit.WebResourceResponse
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -21,6 +23,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -282,6 +285,118 @@ class NativeRenderPipelineInstrumentedTest {
                 extractor.release()
             }
         } finally {
+            source.delete()
+            output.delete()
+        }
+    }
+
+    @Test(timeout = 180_000)
+    fun hardwareGpuDecoderToEncoderProducesPlayableMp4WhenSupported() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assumeTrue("Hardware codec classification requires Android 10 or newer", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+
+        val codecs = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+        val hasHardwareDecoder = codecs.any { info ->
+            !info.isEncoder &&
+                info.isHardwareAccelerated &&
+                !info.isSoftwareOnly &&
+                info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true) }
+        }
+        val hasHardwareSurfaceEncoder = codecs.any { info ->
+            if (!info.isEncoder || !info.isHardwareAccelerated || info.isSoftwareOnly ||
+                info.supportedTypes.none { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true) }) {
+                false
+            } else {
+                runCatching {
+                    info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                        .colorFormats.contains(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                }.getOrDefault(false)
+            }
+        }
+        Log.i(
+            "NativeRenderTest",
+            "Strict hardware route availability: decoder=$hasHardwareDecoder, surfaceEncoder=$hasHardwareSurfaceEncoder"
+        )
+        assumeTrue(
+            "Device has no compatible hardware AVC decoder and Surface encoder; strict GPU route is unavailable",
+            hasHardwareDecoder && hasHardwareSurfaceEncoder
+        )
+
+        val source = File(context.cacheDir, "strict-hardware-gpu-source.mp4")
+        val output = File(context.cacheDir, "strict-hardware-gpu-output.mp4")
+        var sourceEncoder: NativeVideoEncoder? = null
+        var gpuEncoder: NativeVideoEncoder? = null
+        try {
+            sourceEncoder = NativeVideoEncoder(
+                output = source,
+                width = 160,
+                height = 120,
+                fps = 15,
+                bitrate = 700_000,
+                requireHardwareEncoder = true
+            )
+            sourceEncoder.start()
+            assertTrue("Source fixture encoder is not hardware", sourceEncoder.selectedEncoderHardware)
+            Log.i("NativeRenderTest", "Strict route fixture encoder: ${sourceEncoder.selectedEncoderName}")
+            repeat(15) { frame ->
+                val bitmap = Bitmap.createBitmap(160, 120, Bitmap.Config.ARGB_8888)
+                bitmap.eraseColor(Color.rgb((frame * 19) % 255, (frame * 31) % 255, (frame * 47) % 255))
+                try {
+                    sourceEncoder.renderFrame(bitmap, frame * 1_000_000L / 15L)
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            sourceEncoder.finish()
+            sourceEncoder = null
+
+            gpuEncoder = NativeVideoEncoder(
+                output = output,
+                width = 160,
+                height = 120,
+                fps = 15,
+                bitrate = 700_000,
+                requireHardwareEncoder = true
+            )
+            gpuEncoder.start()
+            assertTrue("Output encoder is not hardware", gpuEncoder.selectedEncoderHardware)
+            val decodedFrames = NativeVideoDecoder.renderToEncoder(
+                context = context,
+                source = Uri.fromFile(source),
+                encoder = gpuEncoder,
+                durationUs = 1_000_000L,
+                isCancelled = { false },
+                requireHardwareDecoder = true
+            )
+            assertTrue("Hardware decoder delivered too few frames: $decodedFrames", decodedFrames >= 12)
+            Log.i(
+                "NativeRenderTest",
+                "STRICT HARDWARE GPU ROUTE PASS: encoder=${gpuEncoder.selectedEncoderName}, frames=$decodedFrames"
+            )
+            gpuEncoder.finish()
+            gpuEncoder = null
+
+            assertTrue("Strict hardware GPU output MP4 is missing", output.exists() && output.length() > 1024L)
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(output.absolutePath)
+                val videoTrack = (0 until extractor.trackCount).firstOrNull {
+                    extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_VIDEO_AVC
+                } ?: error("Strict hardware GPU output has no AVC track")
+                extractor.selectTrack(videoTrack)
+                var samples = 0
+                while (true) {
+                    if (extractor.readSampleData(ByteBuffer.allocate(256 * 1024), 0) < 0) break
+                    samples++
+                    extractor.advance()
+                }
+                assertTrue("Strict hardware output has too few samples: $samples", samples >= 12)
+            } finally {
+                extractor.release()
+            }
+        } finally {
+            try { sourceEncoder?.close() } catch (_: Exception) {}
+            try { gpuEncoder?.close() } catch (_: Exception) {}
             source.delete()
             output.delete()
         }
