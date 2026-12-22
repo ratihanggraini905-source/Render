@@ -461,6 +461,24 @@ class NativeRenderPipelineInstrumentedTest {
         }
     }
 
+    @Test
+    fun deviceRenderTierProbeReturnsSupportedAutomaticFallback() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val capabilities = NativeEncoderCapabilities.inspect(context)
+        val tier = capabilities.getString("recommendedEngine")
+        assertTrue(
+            "Unknown automatic render tier: $tier",
+            tier in setOf("GPU_HARDWARE", "HARDWARE_CODEC", "SOFTWARE_FALLBACK", "LOW_MEMORY")
+        )
+        assertTrue("Physical RAM must be reported", capabilities.optLong("totalMemoryMb") > 0L)
+        assertTrue("Available RAM must be reported", capabilities.optLong("availableMemoryMb") > 0L)
+        assertTrue("Hardware decoder count must not be negative", capabilities.optInt("hardwareAvcDecoderCount") >= 0)
+        Log.i(
+            "NativeRenderBenchmark",
+            "Automatic render tier=$tier; RAM=${capabilities.optLong("totalMemoryMb")}MB; available=${capabilities.optLong("availableMemoryMb")}MB; hardwareDecoders=${capabilities.optInt("hardwareAvcDecoderCount")}"
+        )
+    }
+
     @Test(timeout = 120_000)
     fun nativeEncoderThroughputBaselineIsMeasured() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
