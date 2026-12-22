@@ -26,7 +26,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
@@ -80,23 +79,24 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MyApplicationTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { _ ->
-                    WebViewEditorScreen(
-                        modifier = Modifier.fillMaxSize(),
-                        onWebViewCreated = { webView ->
-                            webViewRef = webView
-                        },
-                        onOpenPicker = { type ->
-                            pendingPickType = type
-                            when (type) {
-                                "video" -> pickMediaLauncher.launch(arrayOf("video/*"))
-                                "image" -> pickMediaLauncher.launch(arrayOf("image/*"))
-                                "audio" -> pickMediaLauncher.launch(arrayOf("audio/*"))
-                                else -> pickMediaLauncher.launch(arrayOf("*/*"))
-                            }
-                        },
-                    )
-                }
+                // This screen has no app bars or scaffold chrome. Hosting the WebView
+                // directly avoids an unnecessary inset/padding measurement pass that
+                // can give AndroidView a zero-height viewport on edge-to-edge devices.
+                WebViewEditorScreen(
+                    modifier = Modifier.fillMaxSize(),
+                    onWebViewCreated = { webView ->
+                        webViewRef = webView
+                    },
+                    onOpenPicker = { type ->
+                        pendingPickType = type
+                        when (type) {
+                            "video" -> pickMediaLauncher.launch(arrayOf("video/*"))
+                            "image" -> pickMediaLauncher.launch(arrayOf("image/*"))
+                            "audio" -> pickMediaLauncher.launch(arrayOf("audio/*"))
+                            else -> pickMediaLauncher.launch(arrayOf("*/*"))
+                        }
+                    },
+                )
             }
         }
     }
