@@ -230,6 +230,27 @@
     }
 
     .viz-preview-svg { overflow: visible; }
+
+    /* Keep the 40 RGB preset choices in their own touch-scroll region. */
+    #presetGrid {
+      max-height: 240px;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      overscroll-behavior-y: contain;
+      -webkit-overflow-scrolling: touch;
+      touch-action: pan-y;
+      align-content: start;
+      padding: 2px 3px 6px 1px;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(212, 175, 55, 0.55) transparent;
+    }
+
+    #presetGrid::-webkit-scrollbar { width: 5px; }
+    #presetGrid::-webkit-scrollbar-thumb {
+      background: rgba(212, 175, 55, 0.55);
+      border-radius: 999px;
+    }
     .viz-preview-svg rect, .viz-overlay-pick svg rect { transform-box: fill-box; transform-origin: center bottom; animation: vizPreviewBar 720ms ease-in-out infinite alternate; }
     .viz-preview-svg rect:nth-child(3n + 2), .viz-overlay-pick svg rect:nth-child(3n + 2) { animation-delay: -240ms; }
     .viz-preview-svg rect:nth-child(3n), .viz-overlay-pick svg rect:nth-child(3n) { animation-delay: -480ms; }
