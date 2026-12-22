@@ -50,8 +50,16 @@ class MainActivity : ComponentActivity() {
     private val nativeRenderExecutor = Executors.newSingleThreadExecutor()
     private val nativeRenderCancelled = AtomicBoolean(false)
     @Volatile private var nativeEncoder: NativeVideoEncoder? = null
+    // Reuse one mutable frame bitmap per render session to avoid full-frame allocation churn.
+    @Volatile private var nativeFrameBitmap: android.graphics.Bitmap? = null
     @Volatile private var nativeRenderOutput: File? = null
     @Volatile private var nativeRenderTitle: String = "fast-render-studio"
+
+    private fun releaseNativeFrameBitmap() {
+        val bitmap = nativeFrameBitmap
+        nativeFrameBitmap = null
+        if (bitmap != null && !bitmap.isRecycled) bitmap.recycle()
+    }
     private var pendingWebPermissionRequest: PermissionRequest? = null
 
     private val pickMediaLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -320,6 +328,7 @@ class MainActivity : ComponentActivity() {
             nativeRenderExecutor.execute {
                 nativeEncoder?.close()
                 nativeEncoder = null
+                releaseNativeFrameBitmap()
                 nativeRenderOutput?.delete()
                 nativeRenderOutput = null
             }
@@ -414,6 +423,8 @@ class MainActivity : ComponentActivity() {
                         audioTemp, durationUs, codecName
                     )
                     encoder.start()
+                    releaseNativeFrameBitmap()
+                    nativeFrameBitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
                     nativeRenderOutput = output
                     nativeEncoder = encoder
                     notifyWeb("window.onNativeRenderStarted && window.onNativeRenderStarted(${org.json.JSONObject.quote(callbackId)}, null);")
@@ -429,26 +440,36 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface
         fun submitNativeFrame(base64Data: String, presentationTimeUs: Long, callbackId: String) {
             nativeRenderExecutor.execute {
-                var bitmap: android.graphics.Bitmap? = null
                 try {
                     check(!nativeRenderCancelled.get()) { "Ekspor dibatalkan" }
                     val payload = base64Data.substringAfter(',', base64Data)
                     require(payload.length <= 12_000_000) { "Ukuran frame terlalu besar" }
                     val bytes = android.util.Base64.decode(payload, android.util.Base64.DEFAULT)
-                    bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                        ?: error("Frame dari timeline tidak dapat dibaca")
+                    val reusable = nativeFrameBitmap ?: error("Buffer frame native belum siap")
+                    val options = BitmapFactory.Options().apply {
+                        inMutable = true
+                        inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+                        inBitmap = reusable
+                    }
+                    val bitmap = try {
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                    } catch (_: IllegalArgumentException) {
+                        // Recover on decoders that reject inBitmap reuse for a particular frame.
+                        options.inBitmap = null
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.also { decoded ->
+                            if (reusable !== decoded && !reusable.isRecycled) reusable.recycle()
+                            nativeFrameBitmap = decoded
+                        }
+                    } ?: error("Frame dari timeline tidak dapat dibaca")
                     val encoder = nativeEncoder ?: error("Encoder native belum siap")
                     encoder.renderFrame(bitmap, presentationTimeUs)
-                    notifyWeb("window.onNativeFrameComplete && window.onNativeFrameComplete(${org.json.JSONObject.quote(callbackId)}, null);")
+                    notifyWeb("window.onNativeFrameComplete && window.onNativeFrameComplete(" + org.json.JSONObject.quote(callbackId) + ", null);")
                 } catch (error: Throwable) {
                     nativeRenderCancelled.set(true)
-                    notifyWeb("window.onNativeFrameComplete && window.onNativeFrameComplete(${org.json.JSONObject.quote(callbackId)}, ${org.json.JSONObject.quote(error.message ?: "Frame gagal diproses")});")
-                } finally {
-                    bitmap?.recycle()
+                    notifyWeb("window.onNativeFrameComplete && window.onNativeFrameComplete(" + org.json.JSONObject.quote(callbackId) + ", " + org.json.JSONObject.quote(error.message ?: "Frame gagal diproses") + ");")
                 }
             }
         }
-
         @JavascriptInterface
         fun finishNativeRender(callbackId: String) {
             nativeRenderExecutor.execute {
@@ -457,6 +478,7 @@ class MainActivity : ComponentActivity() {
                     val encoder = nativeEncoder ?: error("Encoder native tidak aktif")
                     encoder.finish()
                     nativeEncoder = null
+                    releaseNativeFrameBitmap()
                     val output = nativeRenderOutput ?: error("File hasil render tidak ditemukan")
                     check(output.exists() && output.length() > 12L) { "MP4 hasil render kosong" }
                     saveVideoFileToGallery(output, nativeRenderTitle)
@@ -466,6 +488,7 @@ class MainActivity : ComponentActivity() {
                 } catch (error: Throwable) {
                     nativeEncoder?.close()
                     nativeEncoder = null
+                    releaseNativeFrameBitmap()
                     nativeRenderOutput?.delete()
                     nativeRenderOutput = null
                     notifyWeb("window.onNativeRenderFinished && window.onNativeRenderFinished(${org.json.JSONObject.quote(callbackId)}, ${org.json.JSONObject.quote(error.message ?: "Finalisasi MP4 gagal")});")
