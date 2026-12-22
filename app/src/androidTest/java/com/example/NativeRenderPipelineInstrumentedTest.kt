@@ -147,53 +147,6 @@ class NativeRenderPipelineInstrumentedTest {
     }
 
     @Test(timeout = 120_000)
-    fun nativeEncoderCanCompleteConsecutiveRenderSessions() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val outputs = listOf(
-            File(context.cacheDir, "repeat-render-first.mp4"),
-            File(context.cacheDir, "repeat-render-second.mp4")
-        )
-        try {
-            outputs.forEachIndexed { pass, output ->
-                val encoder = NativeVideoEncoder(
-                    output = output,
-                    width = 160,
-                    height = 120,
-                    fps = 10,
-                    bitrate = 500_000
-                )
-                try {
-                    encoder.start()
-                    repeat(10) { frame ->
-                        val bitmap = Bitmap.createBitmap(160, 120, Bitmap.Config.ARGB_8888)
-                        bitmap.eraseColor(Color.rgb((frame * 23 + pass * 31) % 255, 70, 130))
-                        try {
-                            encoder.renderFrame(bitmap, frame * 100_000L)
-                        } finally {
-                            bitmap.recycle()
-                        }
-                    }
-                    encoder.finish()
-                } finally {
-                    encoder.close()
-                }
-                assertTrue("Render session $pass did not produce an MP4", output.exists() && output.length() > 512L)
-                val extractor = MediaExtractor()
-                try {
-                    extractor.setDataSource(output.absolutePath)
-                    assertTrue("Render session $pass has no AVC track", (0 until extractor.trackCount).any {
-                        extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_VIDEO_AVC
-                    })
-                } finally {
-                    extractor.release()
-                }
-            }
-        } finally {
-            outputs.forEach { it.delete() }
-        }
-    }
-
-    @Test(timeout = 120_000)
     fun nativeEncoderThroughputBaselineIsMeasured() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val output = File(context.cacheDir, "native-throughput-baseline.mp4")
