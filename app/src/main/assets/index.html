@@ -754,24 +754,26 @@
       <div id="nativeEncoderStatus" class="text-[9px] text-muted-gold font-mono px-1" aria-live="polite">Encoder Android: belum diperiksa.</div>
 
       <!-- PROGRESS & STATUS -->
-      <div class="space-y-1 pt-1 border-t border-[#d4af37]/25">
-        <div class="w-full h-2 bg-black rounded-full overflow-hidden border border-[#d4af37]/40">
-          <div id="renderBar" class="h-full bg-gradient-to-r from-[#d4af37] to-[#fbe89e] w-0 transition-all"></div>
+      <div id="renderProgressPanel" class="space-y-2 p-2 rounded-xl border border-[#d4af37]/35 bg-black/45" aria-live="polite" aria-atomic="true">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[10px] font-semibold tracking-wide text-[#fbe89e]">STATUS RENDER</span>
+          <span id="renderPctVal" class="font-mono text-sm font-bold text-[#fbe89e]">0%</span>
         </div>
-        <div class="flex items-center justify-between text-[9px]">
+        <div class="w-full h-3 bg-black rounded-full overflow-hidden border border-[#d4af37]/40">
+          <div id="renderBar" class="h-full bg-gradient-to-r from-[#d4af37] to-[#fbe89e] w-0 transition-all duration-150"></div>
+        </div>
+        <div class="flex items-center gap-2 text-[10px]">
+          <i id="renderActivityIcon" class="fa-solid fa-circle-check text-[#d4af37]"></i>
           <span id="renderStatus" class="text-muted-gold font-mono">Siap untuk ekspor MP4 native.</span>
-          <span id="renderPctVal" class="font-mono font-bold text-[#fbe89e]">0%</span>
         </div>
       </div>
 
-      <!-- ACTION BUTTONS -->
-      <div class="grid grid-cols-2 gap-1.5 pt-1">
-        <button id="btnStartRender" class="gold-btn py-2 rounded-xl text-[10px] tracking-wider uppercase flex items-center justify-center gap-1.5">
+      <!-- One primary button changes to CANCEL while rendering. -->
+      <div class="pt-1">
+        <button id="btnStartRender" type="button" aria-busy="false" class="gold-btn w-full py-3 rounded-xl text-xs tracking-wider uppercase font-bold flex items-center justify-center gap-2">
           <i class="fa-solid fa-play"></i><span>RENDER</span>
         </button>
-        <button id="btnCancelRender" class="dark-btn py-2 rounded-xl text-[10px] tracking-wider uppercase text-red-300 flex items-center justify-center gap-1.5">
-          <i class="fa-solid fa-stop"></i><span>CANCEL</span>
-        </button>
+        <button id="btnCancelRender" type="button" class="hidden" aria-hidden="true" tabindex="-1">CANCEL</button>
       </div>
 
       <!-- POST-RENDER ACTIONS -->
@@ -1979,22 +1981,42 @@
         document.getElementById('renderEstSize').textContent = `${sizeMB.toFixed(1)} MB`;
       }
 
-      document.getElementById('btnStartRender').addEventListener('click', () => {
+      const renderButton = document.getElementById('btnStartRender');
+      const renderActivityIcon = document.getElementById('renderActivityIcon');
+      function setRenderUi(active, cancelling = false) {
+        renderButton.disabled = cancelling;
+        renderButton.setAttribute('aria-busy', String(active));
+        renderButton.className = active
+          ? 'dark-btn w-full py-3 rounded-xl text-xs tracking-wider uppercase font-bold text-red-300 flex items-center justify-center gap-2'
+          : 'gold-btn w-full py-3 rounded-xl text-xs tracking-wider uppercase font-bold flex items-center justify-center gap-2';
+        renderButton.innerHTML = active
+          ? '<i class="fa-solid ' + (cancelling ? 'fa-spinner fa-spin' : 'fa-stop') + '"></i><span>' + (cancelling ? 'MEMBATALKAN...' : 'BATAL RENDER') + '</span>'
+          : '<i class="fa-solid fa-play"></i><span>RENDER</span>';
+        if (renderActivityIcon) {
+          renderActivityIcon.className = active
+            ? 'fa-solid ' + (cancelling ? 'fa-spinner fa-spin' : 'fa-circle-notch fa-spin') + ' text-[#fbe89e]'
+            : 'fa-solid fa-circle-check text-[#d4af37]';
+        }
+      }
+      function cancelWebRender() {
+        if (!state.isRendering || state.renderCancelled) return;
+        state.renderCancelled = true;
+        state.isPlaying = false;
+        if (state.audioEl) state.audioEl.pause();
+        setRenderUi(true, true);
+        document.getElementById('renderStatus').textContent = 'Permintaan pembatalan dikirim...';
+        if (window.Android && typeof window.Android.cancelNativeRender === 'function') {
+          try { window.Android.cancelNativeRender(); } catch (error) { console.warn('Gagal mengirim pembatalan render.', error); }
+        }
+        showToast('Membatalkan render...');
+      }
+      renderButton.addEventListener('click', () => {
+        if (state.isRendering) { cancelWebRender(); return; }
         state.renderCancelled = false;
         document.getElementById('postRenderActions').classList.add('hidden');
         startWebRender();
       });
-
-      document.getElementById('btnCancelRender').addEventListener('click', () => {
-        state.renderCancelled = true;
-        state.isPlaying = false;
-        if (state.audioEl) state.audioEl.pause();
-        if (window.Android && typeof window.Android.cancelNativeRender === 'function') { try { window.Android.cancelNativeRender(); } catch (err) {} }
-        document.getElementById('renderBar').style.width = '0%';
-        document.getElementById('renderStatus').textContent = 'Membatalkan ekspor...';
-        document.getElementById('renderPctVal').textContent = '0%';
-        showToast('Pembatalan ekspor diminta');
-      });
+      document.getElementById('btnCancelRender').addEventListener('click', cancelWebRender);
     }
 
     window.updateRenderProgress = function(pct, statusMsg) {
@@ -2137,8 +2159,13 @@
       canvas.width = width; canvas.height = outHeight;
       const restore = () => { canvas.width = oldSize.width; canvas.height = oldSize.height; drawFrame(ctx, canvas.width, canvas.height, state.currentTime, false); };
       state.isRendering = true; state.renderCancelled = false; state.isPlaying = false; state.currentTime = 0;
+      setRenderUi(true);
+      bar.style.width = '0%';
+      pct.textContent = '0%';
       try {
         status.textContent = 'Menyiapkan encoder AVC/AAC native dan media timeline...';
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        if (state.renderCancelled) throw new Error('Ekspor dibatalkan.');
         await waitForRenderMediaReady(duration);
         const title = (document.getElementById('renderFileName').value || 'fast-render-studio').replace(/[^a-z0-9_-]/gi, '_');
         await waitForNativeCallback('startNativeRender', width, outHeight, fps, bitrate, audioBitrateKbps, audioGain, duration, state.activeAudioId || '', title, (codecCaps && codecCaps.name) || '');
@@ -2173,6 +2200,10 @@
         }
         if (state.renderCancelled) throw new Error('Ekspor dibatalkan.');
         status.textContent = 'Menggabungkan audio AAC dan video AVC ke MP4...';
+        pct.textContent = '99%';
+        bar.style.width = '99%';
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        if (state.renderCancelled) throw new Error('Ekspor dibatalkan.');
         await waitForNativeCallback('finishNativeRender');
         bar.style.width = '100%'; pct.textContent = '100%';
         status.textContent = 'Render native selesai. MP4 disimpan di Movies/FastRenderStudio.';
@@ -2181,7 +2212,13 @@
         if (window.Android && typeof window.Android.cancelNativeRender === 'function') { try { window.Android.cancelNativeRender(); } catch (_) {} }
         status.textContent = state.renderCancelled ? 'Ekspor dibatalkan.' : 'Render native gagal: ' + (error.message || error);
         showToast(state.renderCancelled ? 'Ekspor dibatalkan.' : 'Render native gagal.');
-      } finally { state.isRendering = false; state.isPlaying = false; syncVideoLayers(state.currentTime, false); restore(); }
+      } finally {
+        state.isRendering = false;
+        state.isPlaying = false;
+        setRenderUi(false);
+        syncVideoLayers(state.currentTime, false);
+        restore();
+      }
     }
     let lastIdleVisualizerFrameAt = 0;
     let lastPlaybackPreviewFrameAt = 0;
