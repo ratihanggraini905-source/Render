@@ -1099,6 +1099,11 @@
           }
           this.source = node;
           node.connect(this.analyser);
+          // Once routed through Web Audio, use the gain node as the single
+          // volume control to avoid inconsistent element-volume behavior.
+          el.volume = 1;
+          const volume = parseFloat(document.getElementById('audioVolume').value || '1');
+          this.gain.gain.setValueAtTime(volume, this.ctx.currentTime);
           return true;
         } catch (error) {
           console.warn('Visualizer audio routing unavailable; keeping media playback native.', error);
@@ -1764,7 +1769,15 @@
       document.getElementById('audioVolume').addEventListener('input', (e) => {
         const v = parseFloat(e.target.value);
         document.getElementById('audioVolumeVal').textContent = `${Math.round(v * 100)}%`;
-        if (state.audioEl) state.audioEl.volume = v;
+        if (state.audioEl) {
+          const routed = audioEngine.ctx && audioEngine.ctx.state === 'running' &&
+            audioEngine.source && audioEngine.source === audioEngine.sourceMap.get(state.audioEl);
+          if (routed && audioEngine.gain) {
+            audioEngine.gain.gain.setTargetAtTime(v, audioEngine.ctx.currentTime, 0.015);
+          } else {
+            state.audioEl.volume = v;
+          }
+        }
       });
 
       document.getElementById('btnToggleMic').addEventListener('click', () => audioEngine.toggleMic());
