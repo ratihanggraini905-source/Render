@@ -529,31 +529,31 @@ fun WebViewEditorScreen(
 
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
-                        view?.evaluateJavascript(
+                        val webView = view ?: return
+                        webView.evaluateJavascript(
                             "(function(){var d=document.documentElement,b=document.body,h=document.querySelector('.luxury-header');return JSON.stringify({ready:document.readyState,title:document.title,windowHeight:window.innerHeight,rootWidth:d?d.clientWidth:0,rootHeight:d?d.clientHeight:0,bodyWidth:b?b.clientWidth:0,bodyHeight:b?b.clientHeight:0,headerHeight:h?h.getBoundingClientRect().height:0,editor:!!document.getElementById('btnOpenRender')})})()"
                         ) { result ->
                             Log.i(
                                 "RenderWebView",
-                                "Page finished: $url native=${view.width}x${view.height} measured=${view.measuredWidth}x${view.measuredHeight} state=$result"
+                                "Page finished: $url native=${webView.width}x${webView.height} measured=${webView.measuredWidth}x${webView.measuredHeight} state=$result"
                             )
                         }
                         // onPageFinished means navigation completed, not that the first
                         // frame is ready to be drawn. Record the actual visual readiness.
                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
-                            view?.postVisualStateCallback(
+                            webView.postVisualStateCallback(
                                 android.os.SystemClock.uptimeMillis(),
                                 object : WebView.VisualStateCallback() {
                                     override fun onComplete(requestId: Long) {
                                         Log.i(
                                             "RenderWebView",
-                                            "Visual state ready: native=${view?.width}x${view?.height} measured=${view?.measuredWidth}x${view?.measuredHeight} request=$requestId"
+                                            "Visual state ready: native=${webView.width}x${webView.height} measured=${webView.measuredWidth}x${webView.measuredHeight} request=$requestId"
                                         )
                                     }
                                 }
                             )
                         }
                     }
-
                     override fun onReceivedError(
                         view: WebView?,
                         request: android.webkit.WebResourceRequest?,
