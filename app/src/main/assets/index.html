@@ -230,11 +230,11 @@
     }
 
     .viz-preview-svg { overflow: visible; }
-    .viz-preview-svg rect { transform-box: fill-box; transform-origin: center bottom; animation: vizPreviewBar 720ms ease-in-out infinite alternate; }
-    .viz-preview-svg rect:nth-child(3n + 2) { animation-delay: -240ms; }
-    .viz-preview-svg rect:nth-child(3n) { animation-delay: -480ms; }
-    .viz-preview-svg circle { transform-box: fill-box; transform-origin: center; animation: vizPreviewPulse 900ms ease-in-out infinite alternate; }
-    .viz-preview-svg path { transform-box: fill-box; transform-origin: center; animation: vizPreviewWave 1.15s ease-in-out infinite alternate; }
+    .viz-preview-svg rect, .viz-overlay-pick svg rect { transform-box: fill-box; transform-origin: center bottom; animation: vizPreviewBar 720ms ease-in-out infinite alternate; }
+    .viz-preview-svg rect:nth-child(3n + 2), .viz-overlay-pick svg rect:nth-child(3n + 2) { animation-delay: -240ms; }
+    .viz-preview-svg rect:nth-child(3n), .viz-overlay-pick svg rect:nth-child(3n) { animation-delay: -480ms; }
+    .viz-preview-svg circle, .viz-overlay-pick svg circle { transform-box: fill-box; transform-origin: center; animation: vizPreviewPulse 900ms ease-in-out infinite alternate; }
+    .viz-preview-svg path, .viz-overlay-pick svg path { transform-box: fill-box; transform-origin: center; animation: vizPreviewWave 1.15s ease-in-out infinite alternate; }
     @keyframes vizPreviewBar { from { transform: scaleY(.32); opacity: .62; } to { transform: scaleY(1.08); opacity: 1; } }
     @keyframes vizPreviewPulse { from { transform: scale(.78); opacity: .62; } to { transform: scale(1.12); opacity: 1; } }
     @keyframes vizPreviewWave { from { transform: translateY(2px) scaleY(.78); opacity: .7; } to { transform: translateY(-2px) scaleY(1.12); opacity: 1; } }
