@@ -3,6 +3,8 @@ package com.example
 import android.graphics.Bitmap
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
+import android.os.Build
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.media.MediaExtractor
@@ -32,7 +34,8 @@ class NativeVideoEncoder(
     private val bitrate: Int = 8_000_000,
     private val audioFile: File? = null,
     private val audioDurationUs: Long = Long.MAX_VALUE,
-    private val codecName: String? = null
+    private val codecName: String? = null,
+    private val requireHardwareEncoder: Boolean = false
 ) : AutoCloseable {
     val outputWidth: Int get() = width
     val outputHeight: Int get() = height
@@ -90,12 +93,63 @@ class NativeVideoEncoder(
                 setInteger(MediaFormat.KEY_FRAME_RATE, fps)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
             }
-            val selectedEncoder = codecName?.takeIf { it.isNotBlank() }?.let { name -> MediaCodec.createByCodecName(name) }
-                ?: MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-            codec = selectedEncoder.also {
-                it.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                inputSurface = it.createInputSurface()
-                it.start()
+            val encoderInfos = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+                .filter { info ->
+                    if (!info.isEncoder || info.supportedTypes.none {
+                            it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true)
+                        }) return@filter false
+                    if (requireHardwareEncoder &&
+                        (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                            !info.isHardwareAccelerated || info.isSoftwareOnly)
+                    ) return@filter false
+                    try {
+                        val caps = info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                        val video = caps.videoCapabilities ?: return@filter false
+                        caps.colorFormats.contains(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface) &&
+                            video.isSizeSupported(width, height) &&
+                            video.bitrateRange.contains(bitrate) &&
+                            video.areSizeAndRateSupported(width, height, fps.toDouble())
+                    } catch (_: Exception) {
+                        false
+                    }
+                }
+                .sortedByDescending {
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                        it.isHardwareAccelerated && !it.isSoftwareOnly
+                }
+            val orderedEncoderNames = buildList {
+                codecName?.takeIf { it.isNotBlank() }?.let { requested ->
+                    if (encoderInfos.any { it.name == requested }) add(requested)
+                }
+                encoderInfos.forEach { info -> if (info.name !in this) add(info.name) }
+            }
+            check(orderedEncoderNames.isNotEmpty()) {
+                if (requireHardwareEncoder) {
+                    "Encoder AVC hardware dengan input Surface tidak mendukung ${width}x${height} @ ${fps} FPS dan bitrate ${bitrate}"
+                } else {
+                    "Encoder AVC dengan input Surface tidak mendukung konfigurasi output ini"
+                }
+            }
+            var lastEncoderError: Throwable? = null
+            for (name in orderedEncoderNames) {
+                var attempt: MediaCodec? = null
+                try {
+                    attempt = MediaCodec.createByCodecName(name)
+                    attempt.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                    val surface = attempt.createInputSurface()
+                    attempt.start()
+                    codec = attempt
+                    inputSurface = surface
+                    break
+                } catch (error: Throwable) {
+                    lastEncoderError = error
+                    try { attempt?.stop() } catch (_: Exception) {}
+                    try { attempt?.release() } catch (_: Exception) {}
+                }
+            }
+            check(codec != null && inputSurface != null) {
+                "Semua encoder AVC yang kompatibel gagal diinisialisasi" +
+                    (lastEncoderError?.message?.let { ": $it" } ?: "")
             }
             muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             audioFile?.takeIf { it.exists() && it.length() > 0L }?.let { audio ->
