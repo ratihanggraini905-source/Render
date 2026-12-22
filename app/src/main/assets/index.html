@@ -2069,7 +2069,7 @@
     function waitForNativeCallback(method, ...args) {
       const callbackId = 'native_render_' + (++nativeRenderSequence);
       return new Promise((resolve, reject) => {
-        const timeoutMs = method === 'submitNativeFrame' ? 60000 : 180000;
+        const timeoutMs = method === 'submitNativeFrame' ? 60000 : method === 'renderNativeGpuVideo' ? 660000 : 180000;
         const timer = setTimeout(() => {
           nativeRenderWaiters.delete(callbackId);
           reject(new Error('Timeout menunggu respons encoder native.'));
@@ -2089,6 +2089,13 @@
     window.onNativeRenderStarted = settleNativeCallback;
     window.onNativeFrameComplete = settleNativeCallback;
     window.onNativeRenderFinished = settleNativeCallback;
+    window.onNativeGpuRenderFinished = settleNativeCallback;
+    window.onNativeGpuRenderProgress = function(callbackId, progress) {
+      const value = Math.max(0, Math.min(99, Number(progress) || 0));
+      document.getElementById('renderBar').style.width = value + '%';
+      document.getElementById('renderPctVal').textContent = value + '%';
+      document.getElementById('renderStatus').textContent = 'GPU-to-GPU: decoding and encoding video directly • ' + value + '%';
+    };
 
     async function seekTimelineVideos(projectTime) {
       const waits = [];
@@ -2203,6 +2210,40 @@
         if (state.renderCancelled) throw new Error('Ekspor dibatalkan.');
         await waitForRenderMediaReady(duration);
         const title = (document.getElementById('renderFileName').value || 'fast-render-studio').replace(/[^a-z0-9_-]/gi, '_');
+        // Use the native decoder -> SurfaceTexture/OES -> EGL encoder route only
+        // for a single full-frame video layer with no Canvas overlays. Complex
+        // projects keep the established compositor path so visual output is preserved.
+        const visibleLayers = state.layers.filter(layer => layer.visible);
+        const gpuVideoLayer = visibleLayers.length === 1 && visibleLayers[0].type === 'video'
+          ? visibleLayers[0] : null;
+        const gpuVideoItem = gpuVideoLayer && mediaRegistry.get(gpuVideoLayer.mediaId);
+        const gpuVideo = gpuVideoItem && gpuVideoItem.el;
+        const gpuEligible = !!gpuVideoLayer && !!gpuVideo &&
+          !state.viz.enabled &&
+          Math.abs(Number(gpuVideoLayer.startTime) || 0) < 0.001 &&
+          Number(gpuVideoLayer.duration) >= duration - 0.05 &&
+          gpuVideo.videoWidth > 0 && gpuVideo.videoHeight > 0 &&
+          Math.abs((gpuVideo.videoWidth / gpuVideo.videoHeight) - ratio) <= 0.015;
+        if (gpuEligible && window.Android && typeof window.Android.renderNativeGpuVideo === 'function') {
+          try {
+            status.textContent = 'Menyiapkan decoder MediaCodec dan jalur GPU-to-GPU...';
+            await waitForNativeCallback(
+              'renderNativeGpuVideo', gpuVideoLayer.mediaId, width, outHeight, fps,
+              bitrate, audioBitrateKbps, audioGain, duration, state.activeAudioId || '',
+              title, (codecCaps && codecCaps.name) || ''
+            );
+            bar.style.width = '100%';
+            pct.textContent = '100%';
+            status.textContent = 'GPU-to-GPU aktif: video diproses langsung dari decoder ke encoder MP4.';
+            showToast('Render GPU-to-GPU selesai. MP4 tersimpan di Galeri.');
+            return;
+          } catch (gpuError) {
+            if (!String(gpuError && gpuError.message || gpuError).includes('jalur render kompatibel')) {
+              throw gpuError;
+            }
+            status.textContent = 'Format video tidak cocok untuk GPU langsung. Beralih ke render kompatibel...';
+          }
+        }
         await waitForNativeCallback('startNativeRender', width, outHeight, fps, bitrate, audioBitrateKbps, audioGain, duration, state.activeAudioId || '', title, (codecCaps && codecCaps.name) || '');
         const total = Math.ceil(duration * fps);
         // Audio spectrum does not need a new analyser capture for every encoded frame.
