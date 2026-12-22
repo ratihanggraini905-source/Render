@@ -54,9 +54,22 @@ object NativeVideoDecoder {
             extractor.selectTrack(videoTrack)
             extractor.seekTo(0L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
             inputSurface = encoder.createDecoderInputSurface()
+            // Filter by the actual source dimensions before creating a codec. A
+            // hardware decoder may advertise the MIME type but reject this video's
+            // profile/size at configure() time; selecting it blindly would cause an
+            // avoidable GPU-path failure on devices with multiple AVC decoders.
             val decoderInfos = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
-                .filter { info ->
-                    !info.isEncoder && info.supportedTypes.any { it.equals(mime, ignoreCase = true) }
+                .mapNotNull { info ->
+                    if (info.isEncoder) return@mapNotNull null
+                    val type = info.supportedTypes.firstOrNull { it.equals(mime, ignoreCase = true) }
+                        ?: return@mapNotNull null
+                    val supportsSize = try {
+                        info.getCapabilitiesForType(type).videoCapabilities
+                            ?.areSizeSupported(sourceWidth, sourceHeight) == true
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (supportsSize) info else null
                 }
             val decoderInfo = if (requireHardwareDecoder) {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) null
@@ -64,7 +77,8 @@ object NativeVideoDecoder {
             } else {
                 decoderInfos.firstOrNull()
             } ?: error(
-                "Hardware decoder untuk $mime tidak tersedia; gunakan jalur render kompatibel"
+                "Decoder tersedia untuk $mime tidak mendukung " +
+                    sourceWidth + "x" + sourceHeight + "; gunakan jalur render kompatibel"
             )
             decoder = MediaCodec.createByCodecName(decoderInfo.name)
             decoder.configure(format, inputSurface, null, 0)
