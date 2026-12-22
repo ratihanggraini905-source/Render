@@ -41,6 +41,13 @@ class NativeVideoEncoder(
     private var program = 0
     private var textureId = 0
     private var textureInitialized = false
+    // Optional decoder-to-encoder GPU path. SurfaceTexture and its OES texture
+    // are created on this encoder EGL context and must be updated on this thread.
+    private var decoderTextureId = 0
+    private var decoderSurfaceTexture: android.graphics.SurfaceTexture? = null
+    private var decoderInputSurface: Surface? = null
+    private var decoderProgram = 0
+    private var decoderTextureMatrixHandle = -1
     private var positionHandle = -1
     private var textureHandle = -1
     private var samplerHandle = -1
@@ -109,6 +116,68 @@ class NativeVideoEncoder(
             releaseResources()
             throw error
         }
+    }
+
+    /**
+     * Creates a decoder output Surface backed by an external OES texture in this
+     * encoder's EGL context. A MediaCodec decoder can render directly to the
+     * returned Surface; call renderDecoderTextureFrame() on the same thread after
+     * the decoder has produced a frame. The caller owns decoder lifecycle.
+     */
+    @Synchronized
+    fun createDecoderInputSurface(): Surface {
+        check(started && !finished) { "Encoder belum aktif atau sudah selesai" }
+        check(decoderInputSurface == null) { "Surface decoder sudah dibuat" }
+        makeEglCurrent()
+        val ids = IntArray(1)
+        GLES20.glGenTextures(1, ids, 0)
+        decoderTextureId = ids[0]
+        GLES20.glBindTexture(GLES11Ext_GL_TEXTURE_EXTERNAL_OES, decoderTextureId)
+        GLES20.glTexParameteri(GLES11Ext_GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext_GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext_GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES11Ext_GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        decoderProgram = createProgram(VERTEX_SHADER, OES_FRAGMENT_SHADER)
+        decoderTextureMatrixHandle = GLES20.glGetUniformLocation(decoderProgram, "uTextureMatrix")
+        val texture = android.graphics.SurfaceTexture(decoderTextureId)
+        texture.setDefaultBufferSize(width, height)
+        decoderSurfaceTexture = texture
+        return Surface(texture).also { decoderInputSurface = it }
+    }
+
+    /** Consume the latest decoder frame as a GPU texture and submit it to AVC. */
+    @Synchronized
+    fun renderDecoderTextureFrame(presentationTimeUs: Long) {
+        check(started && !finished) { "Encoder belum aktif atau sudah selesai" }
+        val texture = decoderSurfaceTexture ?: error("Surface decoder belum dibuat")
+        require(presentationTimeUs >= 0 && presentationTimeUs > lastPresentationTimeUs) {
+            "Timestamp frame harus meningkat secara monoton"
+        }
+        makeEglCurrent()
+        texture.updateTexImage()
+        val transform = FloatArray(16)
+        texture.getTransformMatrix(transform)
+        GLES20.glViewport(0, 0, width, height)
+        GLES20.glUseProgram(decoderProgram)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES11Ext_GL_TEXTURE_EXTERNAL_OES, decoderTextureId)
+        val position = positionBuffer ?: error("Vertex buffer EGL tidak tersedia")
+        val coordinates = textureBuffer ?: error("Texture buffer EGL tidak tersedia")
+        position.position(0)
+        coordinates.position(0)
+        GLES20.glEnableVertexAttribArray(positionHandle)
+        GLES20.glVertexAttribPointer(positionHandle, 2, GLES20.GL_FLOAT, false, 0, position)
+        GLES20.glEnableVertexAttribArray(textureHandle)
+        GLES20.glVertexAttribPointer(textureHandle, 2, GLES20.GL_FLOAT, false, 0, coordinates)
+        GLES20.glUniform1i(samplerHandle, 0)
+        GLES20.glUniformMatrix4fv(decoderTextureMatrixHandle, 1, false, transform, 0)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        check(EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, presentationTimeUs * 1_000L)) {
+            "Gagal menetapkan timestamp frame EGL"
+        }
+        check(EGL14.eglSwapBuffers(eglDisplay, eglSurface)) { "Gagal mengirim frame decoder ke encoder EGL" }
+        lastPresentationTimeUs = presentationTimeUs
+        drainEncoder(endOfStream = false)
     }
 
     /** Render one full-frame bitmap at an explicit media timestamp (microseconds). */
@@ -321,6 +390,17 @@ class NativeVideoEncoder(
             if (eglContext != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(eglDisplay, eglContext)
             EGL14.eglTerminate(eglDisplay)
         }
+        try { decoderInputSurface?.release() } catch (_: Exception) {}
+        decoderInputSurface = null
+        try { decoderSurfaceTexture?.release() } catch (_: Exception) {}
+        decoderSurfaceTexture = null
+        if (decoderTextureId != 0 && eglDisplay != EGL14.EGL_NO_DISPLAY && eglContext != EGL14.EGL_NO_CONTEXT) {
+            try { GLES20.glDeleteTextures(1, intArrayOf(decoderTextureId), 0) } catch (_: Exception) {}
+        }
+        decoderTextureId = 0
+        if (decoderProgram != 0) GLES20.glDeleteProgram(decoderProgram)
+        decoderProgram = 0
+        decoderTextureMatrixHandle = -1
         textureId = 0
         textureInitialized = false
         positionHandle = -1
@@ -356,6 +436,7 @@ class NativeVideoEncoder(
 
     companion object {
         private const val EGL_RECORDABLE_ANDROID = 0x3142
+        private const val GLES11Ext_GL_TEXTURE_EXTERNAL_OES = 0x8D65
 
         private const val VERTEX_SHADER = """
             attribute vec4 aPosition;
@@ -364,6 +445,16 @@ class NativeVideoEncoder(
             void main() {
                 gl_Position = aPosition;
                 vTextureCoord = aTextureCoord;
+            }
+        """
+        private const val OES_FRAGMENT_SHADER = """
+            #extension GL_OES_EGL_image_external : require
+            precision mediump float;
+            varying vec2 vTextureCoord;
+            uniform samplerExternalOES uTexture;
+            uniform mat4 uTextureMatrix;
+            void main() {
+                gl_FragColor = texture2D(uTexture, (uTextureMatrix * vec4(vTextureCoord, 0.0, 1.0)).xy);
             }
         """
         private const val FRAGMENT_SHADER = """
