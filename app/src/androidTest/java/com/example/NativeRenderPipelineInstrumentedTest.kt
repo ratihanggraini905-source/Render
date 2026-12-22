@@ -203,6 +203,86 @@ class NativeRenderPipelineInstrumentedTest {
         }
     }
 
+    @Test(timeout = 180_000)
+    fun nativeGpuDecoderToEncoderProducesPlayableMp4WithoutBitmapFrames() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val source = File(context.cacheDir, "gpu-source-fixture.mp4")
+        val output = File(context.cacheDir, "gpu-decoder-encoder-output.mp4")
+        try {
+            val sourceEncoder = NativeVideoEncoder(
+                output = source,
+                width = 160,
+                height = 120,
+                fps = 15,
+                bitrate = 700_000
+            )
+            sourceEncoder.start()
+            repeat(15) { frame ->
+                val bitmap = Bitmap.createBitmap(160, 120, Bitmap.Config.ARGB_8888)
+                bitmap.eraseColor(Color.rgb((frame * 19) % 255, (frame * 31) % 255, (frame * 47) % 255))
+                try {
+                    sourceEncoder.renderFrame(bitmap, frame * 1_000_000L / 15L)
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            sourceEncoder.finish()
+
+            val gpuEncoder = NativeVideoEncoder(
+                output = output,
+                width = 160,
+                height = 120,
+                fps = 15,
+                bitrate = 700_000
+            )
+            gpuEncoder.start()
+            val decodedFrames = try {
+                NativeVideoDecoder.renderToEncoder(
+                    context = context,
+                    source = Uri.fromFile(source),
+                    encoder = gpuEncoder,
+                    durationUs = 1_000_000L,
+                    isCancelled = { false }
+                )
+            } finally {
+                gpuEncoder.finish()
+                gpuEncoder.close()
+            }
+
+            assertTrue("GPU decoder did not deliver frames: $decodedFrames", decodedFrames >= 12)
+            assertTrue("GPU-to-GPU output MP4 is missing", output.exists() && output.length() > 1024L)
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(output.absolutePath)
+                val videoTrack = (0 until extractor.trackCount).firstOrNull {
+                    extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_VIDEO_AVC
+                } ?: error("GPU-to-GPU output has no AVC track")
+                val format = extractor.getTrackFormat(videoTrack)
+                assertEquals(160, format.getInteger(MediaFormat.KEY_WIDTH))
+                assertEquals(120, format.getInteger(MediaFormat.KEY_HEIGHT))
+                extractor.selectTrack(videoTrack)
+                var samples = 0
+                var previousPts = -1L
+                val buffer = ByteBuffer.allocate(256 * 1024)
+                while (true) {
+                    buffer.clear()
+                    if (extractor.readSampleData(buffer, 0) < 0) break
+                    val pts = extractor.sampleTime
+                    assertTrue("GPU output timestamps must increase", previousPts < 0L || pts > previousPts)
+                    previousPts = pts
+                    samples++
+                    extractor.advance()
+                }
+                assertTrue("GPU-to-GPU output has too few frames: $samples", samples >= 12)
+            } finally {
+                extractor.release()
+            }
+        } finally {
+            source.delete()
+            output.delete()
+        }
+    }
+
     @Test(timeout = 120_000)
     fun nativeEncoderThroughputBaselineIsMeasured() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
