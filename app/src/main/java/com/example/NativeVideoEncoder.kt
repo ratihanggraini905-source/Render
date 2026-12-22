@@ -66,15 +66,18 @@ class NativeVideoEncoder(
     private var samplerHandle = -1
     private var positionBuffer: FloatBuffer? = null
     private var textureBuffer: FloatBuffer? = null
-    private var trackIndex = -1
+    @Volatile private var trackIndex = -1
     private var audioTrackIndex = -1
     private var audioExtractor: MediaExtractor? = null
     private var audioFormat: MediaFormat? = null
-    private var muxerStarted = false
+    @Volatile private var muxerStarted = false
     private var started = false
     private var finished = false
     private var lastPresentationTimeUs = -1L
-    private val bufferInfo = MediaCodec.BufferInfo()
+    @Volatile private var encoderDrainFailure: Throwable? = null
+    @Volatile private var encoderDrainStopRequested = false
+    @Volatile private var encoderDrainSawEos = false
+    private var encoderDrainThread: Thread? = null
 
     init {
         require(width >= 2 && height >= 2 && width % 2 == 0 && height % 2 == 0) {
@@ -180,6 +183,7 @@ class NativeVideoEncoder(
             textureBuffer = floatBuffer(floatArrayOf(0f, 1f, 1f, 1f, 0f, 0f, 1f, 0f))
             textureId = createTexture()
             started = true
+            startEncoderDrainWorker()
         } catch (error: Throwable) {
             releaseResources()
             throw error
@@ -253,7 +257,7 @@ class NativeVideoEncoder(
         }
         check(EGL14.eglSwapBuffers(eglDisplay, eglSurface)) { "Gagal mengirim frame decoder ke encoder EGL" }
         lastPresentationTimeUs = presentationTimeUs
-        drainEncoder(endOfStream = false)
+        checkEncoderDrainHealthy()
     }
 
     /** Render one full-frame bitmap at an explicit media timestamp (microseconds). */
@@ -294,15 +298,16 @@ class NativeVideoEncoder(
         }
         check(EGL14.eglSwapBuffers(eglDisplay, eglSurface)) { "Gagal mengirim frame ke encoder EGL" }
         lastPresentationTimeUs = presentationTimeUs
-        drainEncoder(endOfStream = false)
+        checkEncoderDrainHealthy()
     }
 
     @Synchronized
     fun finish() {
         check(started && !finished) { "Encoder belum aktif atau sudah selesai" }
         try {
+            checkEncoderDrainHealthy()
             codec?.signalEndOfInputStream()
-            drainEncoder(endOfStream = true)
+            awaitEncoderDrain()
             check(muxerStarted && trackIndex >= 0) { "Encoder tidak menghasilkan track video MP4" }
             writeAudioSamples()
             finished = true
@@ -311,43 +316,79 @@ class NativeVideoEncoder(
         }
     }
 
-    private fun drainEncoder(endOfStream: Boolean) {
+    /**
+     * Continuously drain MediaCodec output away from the EGL producer thread.
+     * This prevents output-buffer polling and muxer writes from throttling frame submission.
+     */
+    private fun startEncoderDrainWorker() {
         val encoder = codec ?: error("MediaCodec tidak tersedia")
-        var sawEndOfStream = false
-        // Surface encoders on software-backed emulators can take several seconds to
-        // publish the final output buffer after EOS. Use a wall-clock deadline rather
-        // than a small fixed poll count, while still failing deterministically.
-        val eosDeadlineNanos = if (endOfStream) System.nanoTime() + 15_000_000_000L else Long.MAX_VALUE
-        while (!sawEndOfStream) {
-            val outputIndex = encoder.dequeueOutputBuffer(bufferInfo, if (endOfStream) 10_000L else 0L)
-            when {
-                outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> {
-                    if (!endOfStream) return
-                    check(System.nanoTime() < eosDeadlineNanos) {
-                        "Timeout 15 detik menunggu frame terakhir dari encoder"
+        encoderDrainFailure = null
+        encoderDrainStopRequested = false
+        encoderDrainSawEos = false
+        encoderDrainThread = Thread({
+            val info = MediaCodec.BufferInfo()
+            try {
+                while (!encoderDrainStopRequested && !encoderDrainSawEos) {
+                    val outputIndex = encoder.dequeueOutputBuffer(info, 10_000L)
+                    when {
+                        outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
+                        outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            check(!muxerStarted) { "Format output encoder berubah lebih dari sekali" }
+                            val format = encoder.outputFormat
+                            trackIndex = muxer?.addTrack(format) ?: error("MP4 muxer tidak tersedia")
+                            muxer?.start()
+                            muxerStarted = true
+                        }
+                        outputIndex >= 0 -> {
+                            try {
+                                val encoded = encoder.getOutputBuffer(outputIndex)
+                                if (info.size > 0 && encoded != null &&
+                                    (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                                    check(muxerStarted) { "Data encoder datang sebelum format MP4 siap" }
+                                    encoded.position(info.offset)
+                                    encoded.limit(info.offset + info.size)
+                                    muxer?.writeSampleData(trackIndex, encoded, info)
+                                }
+                                if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                                    encoderDrainSawEos = true
+                                }
+                            } finally {
+                                encoder.releaseOutputBuffer(outputIndex, false)
+                            }
+                        }
                     }
                 }
-                outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                    check(!muxerStarted) { "Format output encoder berubah lebih dari sekali" }
-                    val format = encoder.outputFormat
-                    trackIndex = muxer?.addTrack(format) ?: error("MP4 muxer tidak tersedia")
-                    muxer?.start()
-                    muxerStarted = true
-                }
-                outputIndex >= 0 -> {
-                    val encoded = encoder.getOutputBuffer(outputIndex)
-                    if (bufferInfo.size > 0 && encoded != null &&
-                        (bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
-                        check(muxerStarted) { "Data encoder datang sebelum format MP4 siap" }
-                        encoded.position(bufferInfo.offset)
-                        encoded.limit(bufferInfo.offset + bufferInfo.size)
-                        muxer?.writeSampleData(trackIndex, encoded, bufferInfo)
-                    }
-                    sawEndOfStream = (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
-                    encoder.releaseOutputBuffer(outputIndex, false)
-                }
+            } catch (error: Throwable) {
+                encoderDrainFailure = error
+            }
+        }, "NativeEncoderDrain").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun checkEncoderDrainHealthy() {
+        encoderDrainFailure?.let { throw IllegalStateException("Pembacaan output encoder gagal", it) }
+    }
+
+    private fun awaitEncoderDrain() {
+        val worker = encoderDrainThread ?: error("Thread output encoder belum aktif")
+        worker.join(20_000L)
+        check(!worker.isAlive) { "Timeout 20 detik menunggu output encoder selesai" }
+        encoderDrainThread = null
+        checkEncoderDrainHealthy()
+        check(encoderDrainSawEos) { "Encoder berhenti tanpa penanda akhir stream" }
+    }
+
+    private fun stopEncoderDrainWorker() {
+        encoderDrainStopRequested = true
+        val worker = encoderDrainThread
+        if (worker != null && worker !== Thread.currentThread()) {
+            try { worker.join(1_000L) } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
             }
         }
+        encoderDrainThread = null
     }
 
 
@@ -455,6 +496,7 @@ class NativeVideoEncoder(
         }
 
     private fun releaseResources() {
+        stopEncoderDrainWorker()
         if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
             if (eglContext != EGL14.EGL_NO_CONTEXT && eglSurface != EGL14.EGL_NO_SURFACE) {
                 EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)
