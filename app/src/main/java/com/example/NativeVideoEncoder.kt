@@ -300,6 +300,9 @@ class NativeVideoEncoder(
         while (rendered.toLong() < totalFrames) {
             check(!isCancelled()) { "Ekspor dibatalkan" }
             checkEncoderDrainHealthy()
+            // Draw the already-uploaded still texture for this output frame.
+            // eglSwapBuffers alone would otherwise submit an undefined/cleared surface.
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             val ptsUs = rendered.toLong() * 1_000_000L / fps
             check(EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, ptsUs * 1_000L)) {
                 "Gagal menetapkan timestamp frame gambar"
