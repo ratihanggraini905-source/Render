@@ -1639,16 +1639,8 @@
     };
 
     function presetIconMarkup(index) {
-      const hue = (index * 47 + 185) % 360;
-      const color = `hsl(${hue},95%,62%)`;
-      const mode = index % 8;
-      if (mode === 1) return `<svg class="viz-preview-svg w-full h-full" viewBox="0 0 48 30" aria-hidden="true"><circle cx="24" cy="15" r="8" fill="none" stroke="${color}" stroke-width="3"/><circle cx="24" cy="15" r="13" fill="none" stroke="${color}" stroke-width="1.5" stroke-dasharray="2 3"/></svg>`;
-      if (mode === 2 || mode === 6) return `<svg class="viz-preview-svg w-full h-full" viewBox="0 0 48 30" aria-hidden="true"><path d="M1 15 Q7 2 13 15 T25 15 T37 15 T49 15" fill="none" stroke="${color}" stroke-width="2.8" stroke-linecap="round"/><path d="M1 22 Q7 10 13 22 T25 22 T37 22 T49 22" fill="none" stroke="hsl(${(hue+75)%360},95%,65%)" stroke-width="1.7"/></svg>`;
-      if (mode === 3 || mode === 7) return `<svg class="viz-preview-svg w-full h-full" viewBox="0 0 48 30" aria-hidden="true"><g fill="${color}">${Array.from({length:24},(_,n)=>{const x=4+(n%8)*5.7,y=4+Math.floor(n/8)*8;return `<rect x="${x}" y="${y}" width="3.2" height="${3+((n*7+index)%4)}" rx="1"/>`;}).join('')}</g></svg>`;
-      if (mode === 4) return `<svg class="viz-preview-svg w-full h-full" viewBox="0 0 48 30" aria-hidden="true"><g stroke="${color}" stroke-width="1.8" stroke-linecap="round">${Array.from({length:18},(_,n)=>{const a=n*Math.PI/9,cx=24,cy=15;return `<path d="M${cx+Math.cos(a)*5} ${cy+Math.sin(a)*5} L${cx+Math.cos(a)*13} ${cy+Math.sin(a)*13}"/>`;}).join('')}</g></svg>`;
-      if (mode === 5) return `<svg class="viz-preview-svg w-full h-full" viewBox="0 0 48 30" aria-hidden="true"><path d="M24 2 L44 15 L24 28 L4 15 Z" fill="none" stroke="${color}" stroke-width="2.4"/><path d="M24 7 L36 15 L24 23 L12 15 Z" fill="none" stroke="hsl(${(hue+100)%360},95%,65%)" stroke-width="1.5"/></svg>`;
-      const heights=Array.from({length:12},(_,n)=>Math.max(3,5+((n*13+index*7)%18)));
-      return `<svg class="viz-preview-svg w-full h-full" viewBox="0 0 48 30" aria-hidden="true"><g fill="${color}">${heights.map((h,n)=>`<rect x="${2+n*3.8}" y="${27-h}" width="2.6" height="${h}" rx="1"/>`).join('')}</g></svg>`;
+      // Lightweight numeric selector: no SVG, animated preview, or per-preset drawing.
+      return String(index + 1).padStart(2, '0');
     }
 
     function renderPresetGrid() {
@@ -1657,7 +1649,7 @@
       let html = '';
       for (let i = 0; i < 40; i++) {
         const active = state.viz.preset === i;
-        html += `<button type="button" onclick="applyPreset(${i})" aria-label="RGB Visualizer preset ${i + 1}" title="RGB Visualizer preset ${i + 1}" class="${active ? 'gold-btn' : 'dark-btn'} rounded-lg p-1 flex flex-col items-center gap-0.5 text-[9px] font-mono"><span class="w-full h-8">${presetIconMarkup(i)}</span><span>P${i + 1}</span></button>`;
+        html += `<button type="button" onclick="applyPreset(${i})" aria-label="RGB Visualizer preset ${i + 1}" title="RGB Visualizer preset ${i + 1}" class="${active ? 'gold-btn' : 'dark-btn'} rounded-lg p-1 flex flex-col items-center gap-0.5 text-[9px] font-mono"><span class="w-full h-8 flex items-center justify-center text-lg font-bold tracking-wide text-[#fbe89e]">${presetIconMarkup(i)}</span><span>PRESET ${i + 1}</span></button>`;
       }
       grid.innerHTML = html;
       // Rebuilding the buttons to highlight a preset must not jump the user's
