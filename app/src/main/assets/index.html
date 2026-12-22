@@ -307,6 +307,16 @@
     @keyframes vizPreviewPulse { from { transform: scale(.78); opacity: .62; } to { transform: scale(1.12); opacity: 1; } }
     @keyframes vizPreviewWave { from { transform: translateY(2px) scaleY(.78); opacity: .7; } to { transform: translateY(-2px) scaleY(1.12); opacity: 1; } }
 
+    /* Preset thumbnails are decorative previews; keep their 40 SVGs static.
+       The selected visualizer on the main canvas remains fully animated. */
+    #presetGrid .viz-preview-svg,
+    #presetGrid .viz-preview-svg *,
+    #presetGrid .viz-overlay-pick,
+    #presetGrid .viz-overlay-pick * {
+      animation: none !important;
+      transition: none !important;
+    }
+
     #toastBox {
       position: fixed;
       left: 50%;
@@ -2193,11 +2203,15 @@
           if (state.duration > 0 && state.currentTime >= state.duration) {
             state.currentTime = state.duration;
             state.isPlaying = false;
+            syncVideoLayers(state.currentTime, false);
             document.getElementById('playIcon').className = 'fa-solid fa-play text-xs';
           }
         }
       }
-      syncVideoLayers(state.currentTime, state.isPlaying);
+      // Video elements only need continuous synchronization during playback.
+      // While paused, timeline seek handlers already synchronize the requested frame;
+      // scanning every video layer on every animation callback only wastes CPU.
+      if (state.isPlaying) syncVideoLayers(state.currentTime, true);
       const liveAudio = !state.isRendering && !!(audioEngine.micStream || (state.audioEl && !state.audioEl.paused && !state.audioEl.ended));
       // While paused, keep the idle visualizer alive at 15 fps instead of
       // repainting the full editor canvas on every 60 Hz animation callback.
