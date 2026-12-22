@@ -260,6 +260,65 @@ class NativeVideoEncoder(
         checkEncoderDrainHealthy()
     }
 
+    /**
+     * Encode a still frame repeatedly without sending a bitmap/JPEG through the
+     * WebView bridge for every output frame. Upload the source texture once, then
+     * submit timestamped EGL swaps directly to the Surface encoder.
+     */
+    @Synchronized
+    fun renderStaticBitmap(
+        bitmap: Bitmap,
+        durationUs: Long,
+        isCancelled: () -> Boolean,
+        onProgress: (Int) -> Unit = {}
+    ): Int {
+        check(started && !finished) { "Encoder belum aktif atau sudah selesai" }
+        require(!bitmap.isRecycled) { "Bitmap sudah dilepas" }
+        require(bitmap.width == width && bitmap.height == height) {
+            "Ukuran gambar tidak sama dengan output ${width}x${height}"
+        }
+        require(durationUs > 0L) { "Durasi gambar tidak valid" }
+        makeEglCurrent()
+        GLES20.glViewport(0, 0, width, height)
+        GLES20.glUseProgram(program)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+        textureInitialized = true
+        val position = positionBuffer ?: error("Vertex buffer EGL tidak tersedia")
+        val coordinates = textureBuffer ?: error("Texture buffer EGL tidak tersedia")
+        position.position(0)
+        coordinates.position(0)
+        GLES20.glEnableVertexAttribArray(positionHandle)
+        GLES20.glVertexAttribPointer(positionHandle, 2, GLES20.GL_FLOAT, false, 0, position)
+        GLES20.glEnableVertexAttribArray(textureHandle)
+        GLES20.glVertexAttribPointer(textureHandle, 2, GLES20.GL_FLOAT, false, 0, coordinates)
+        GLES20.glUniform1i(samplerHandle, 0)
+        val totalFrames = ((durationUs * fps + 999_999L) / 1_000_000L).coerceAtLeast(1L)
+        var rendered = 0
+        var lastReported = -1
+        while (rendered.toLong() < totalFrames) {
+            check(!isCancelled()) { "Ekspor dibatalkan" }
+            checkEncoderDrainHealthy()
+            val ptsUs = rendered.toLong() * 1_000_000L / fps
+            check(EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, ptsUs * 1_000L)) {
+                "Gagal menetapkan timestamp frame gambar"
+            }
+            check(EGL14.eglSwapBuffers(eglDisplay, eglSurface)) {
+                "Gagal mengirim frame gambar ke encoder EGL"
+            }
+            lastPresentationTimeUs = ptsUs
+            rendered++
+            val progress = (rendered * 100L / totalFrames).toInt().coerceIn(1, 99)
+            if (progress != lastReported) {
+                onProgress(progress)
+                lastReported = progress
+            }
+        }
+        checkEncoderDrainHealthy()
+        return rendered
+    }
+
     /** Render one full-frame bitmap at an explicit media timestamp (microseconds). */
     @Synchronized
     fun renderFrame(bitmap: Bitmap, presentationTimeUs: Long) {
