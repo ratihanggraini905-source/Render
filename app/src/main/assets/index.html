@@ -1087,16 +1087,23 @@
           this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
         }
         if (this.analyser) this.analyser.smoothingTimeConstant = state.viz.smooth;
-        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
       },
       attachAudioElement(el) {
-        this.ensure();
-        if (!this.ctx || !el) return;
-        try { if (this.source) this.source.disconnect(); } catch (e) {}
-        let node = this.sourceMap.get(el);
-        if (!node) { node = this.ctx.createMediaElementSource(el); this.sourceMap.set(el, node); }
-        this.source = node;
-        this.source.connect(this.analyser);
+        if (!this.ctx || this.ctx.state !== 'running' || !el) return false;
+        try {
+          if (this.source && this.source !== this.sourceMap.get(el)) this.source.disconnect();
+          let node = this.sourceMap.get(el);
+          if (!node) {
+            node = this.ctx.createMediaElementSource(el);
+            this.sourceMap.set(el, node);
+          }
+          this.source = node;
+          node.connect(this.analyser);
+          return true;
+        } catch (error) {
+          console.warn('Visualizer audio routing unavailable; keeping media playback native.', error);
+          return false;
+        }
       },
       getFreq() {
         if (this.offlineFreqData) return this.offlineFreqData;
@@ -1715,13 +1722,17 @@
           return;
         }
         if (state.audioEl) {
-          // Initialize and resume WebAudio only from this user gesture, then attach
-          // the analyser once. This keeps the imported source at its native playback
-          // rate and avoids starting playback against a suspended AudioContext.
+          // Resume WebAudio before creating a MediaElementSource. Once an element is
+          // captured by WebAudio it cannot return to the browser's native audio route.
+          // If the context cannot start, leave the element untouched so audio remains audible.
           audioEngine.ensure();
-          audioEngine.attachAudioElement(state.audioEl);
           if (audioEngine.ctx && audioEngine.ctx.state === 'suspended') {
-            try { await audioEngine.ctx.resume(); } catch (_) {}
+            try { await audioEngine.ctx.resume(); } catch (error) {
+              console.warn('AudioContext resume failed; using native media playback.', error);
+            }
+          }
+          if (audioEngine.ctx && audioEngine.ctx.state === 'running') {
+            audioEngine.attachAudioElement(state.audioEl);
           }
           try {
             await state.audioEl.play();
