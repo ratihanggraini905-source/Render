@@ -33,6 +33,8 @@ class NativeVideoEncoder(
     private val audioDurationUs: Long = Long.MAX_VALUE,
     private val codecName: String? = null
 ) : AutoCloseable {
+    val outputWidth: Int get() = width
+    val outputHeight: Int get() = height
     private var codec: MediaCodec? = null
     private var muxer: MediaMuxer? = null
     private var inputSurface: Surface? = null
