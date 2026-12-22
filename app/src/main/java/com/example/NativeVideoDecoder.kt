@@ -71,19 +71,39 @@ object NativeVideoDecoder {
                     }
                     if (supportsSize) info else null
                 }
-            val decoderInfo = if (requireHardwareDecoder) {
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) null
-                else decoderInfos.firstOrNull { it.isHardwareAccelerated && !it.isSoftwareOnly }
+            // Codec capability metadata is not a guarantee that configure/start will
+            // succeed on every vendor driver. Try every size-compatible candidate so
+            // devices with multiple AVC decoders are not rejected after one bad driver.
+            val decoderCandidates = if (requireHardwareDecoder) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) emptyList()
+                else decoderInfos.filter { it.isHardwareAccelerated && !it.isSoftwareOnly }
+                    .sortedBy { it.name }
             } else {
-                decoderInfos.firstOrNull()
-            } ?: error(
-                "Decoder tersedia untuk $mime tidak mendukung " +
-                    sourceWidth + "x" + sourceHeight + "; gunakan jalur render kompatibel"
-            )
-            decoder = MediaCodec.createByCodecName(decoderInfo.name)
-            decoder.configure(format, inputSurface, null, 0)
-            decoder.start()
-            started = true
+                decoderInfos.sortedByDescending { Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && it.isHardwareAccelerated }
+            }
+            check(decoderCandidates.isNotEmpty()) {
+                "Decoder $mime yang sesuai tidak ditemukan untuk ${sourceWidth}x${sourceHeight}; gunakan jalur render kompatibel"
+            }
+            var lastDecoderError: Throwable? = null
+            for (candidate in decoderCandidates) {
+                var attempt: MediaCodec? = null
+                try {
+                    attempt = MediaCodec.createByCodecName(candidate.name)
+                    attempt.configure(format, inputSurface, null, 0)
+                    attempt.start()
+                    decoder = attempt
+                    started = true
+                    break
+                } catch (error: Throwable) {
+                    lastDecoderError = error
+                    try { attempt?.stop() } catch (_: Exception) {}
+                    try { attempt?.release() } catch (_: Exception) {}
+                }
+            }
+            check(decoder != null && started) {
+                "Semua decoder yang kompatibel gagal diinisialisasi" +
+                    (lastDecoderError?.message?.let { ": $it" } ?: "")
+            }
 
             val info = MediaCodec.BufferInfo()
             var inputDone = false
