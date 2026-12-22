@@ -18,6 +18,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -520,6 +521,39 @@ fun WebViewEditorScreen(
                     cacheMode = WebSettings.LOAD_DEFAULT
                 }
                 webViewClient = object : WebViewClient() {
+                    override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                        Log.i("RenderWebView", "Page started: $url")
+                        super.onPageStarted(view, url, favicon)
+                    }
+
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        super.onPageFinished(view, url)
+                        view?.evaluateJavascript(
+                            "(function(){return JSON.stringify({ready:document.readyState,title:document.title,body:!!document.body,bodyWidth:document.body?document.body.clientWidth:0,bodyHeight:document.body?document.body.clientHeight:0,editor:!!document.getElementById('btnOpenRender')})})()"
+                        ) { result -> Log.i("RenderWebView", "Page finished: $url state=$result") }
+                    }
+
+                    override fun onReceivedError(
+                        view: WebView?,
+                        request: android.webkit.WebResourceRequest?,
+                        error: android.webkit.WebResourceError?
+                    ) {
+                        super.onReceivedError(view, request, error)
+                        if (request?.isForMainFrame == true) {
+                            Log.e("RenderWebView", "Main page load failed: ${error?.errorCode} ${error?.description} url=${request.url}")
+                            runOnUiThread {
+                                Toast.makeText(ctx, "Editor gagal dimuat. Tutup lalu buka kembali aplikasi.", Toast.LENGTH_LONG).show()
+                            }
+                        } else {
+                            Log.w("RenderWebView", "Resource failed: ${error?.errorCode} ${error?.description} url=${request?.url}")
+                        }
+                    }
+
+                    override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                        Log.e("RenderWebView", "WebView renderer exited. crashed=${detail?.didCrash()} priority=${detail?.rendererPriorityAtExit()}")
+                        return true
+                    }
+
                     override fun shouldInterceptRequest(
                         view: WebView?,
                         request: android.webkit.WebResourceRequest?
@@ -537,6 +571,16 @@ fun WebViewEditorScreen(
                     }
                 }
                 webChromeClient = object : WebChromeClient() {
+                    override fun onConsoleMessage(message: android.webkit.ConsoleMessage): Boolean {
+                        val line = "JS ${message.messageLevel()}: ${message.message()} (${message.sourceId()}:${message.lineNumber()})"
+                        if (message.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) {
+                            Log.e("RenderWebView", line)
+                        } else {
+                            Log.d("RenderWebView", line)
+                        }
+                        return true
+                    }
+
                     override fun onPermissionRequest(request: PermissionRequest) {
                         (ctx as? MainActivity)?.handleWebPermissionRequest(request)
                             ?: request.deny()
