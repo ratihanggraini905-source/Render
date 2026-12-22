@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - fix/animated-visualizer-preview
       - fix/fast-render-functional-audit
       - test/full-tools-functional-audit
       - feature/frame-locked-render-preflight
@@ -15,6 +16,7 @@ on:
   pull_request:
     branches:
       - main
+      - fix/animated-visualizer-preview
   workflow_dispatch:
 
 concurrency:
