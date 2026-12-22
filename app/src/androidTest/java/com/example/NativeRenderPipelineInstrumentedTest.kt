@@ -61,7 +61,7 @@ class NativeRenderPipelineInstrumentedTest {
                         latch.countDown()
                     } else {
                         webView.evaluateJavascript(
-                            "(function(){var d=document.documentElement,b=document.body,h=document.querySelector('.luxury-header'),r=h?h.getBoundingClientRect():null;return document.readyState==='complete'&&window.innerHeight>0&&!!d&&d.clientHeight>0&&!!document.getElementById('btnOpenRender')&&!!b&&b.clientWidth>0&&b.clientHeight>0&&!!r&&r.width>0&&r.height>0&&getComputedStyle(b).visibility==='visible'?'READY':'WAIT'})()"
+                            "(function(){var d=document.documentElement,b=document.body,h=document.querySelector('.luxury-header'),r=h?h.getBoundingClientRect():null,s=b?getComputedStyle(b):null;var ok=document.readyState==='complete'&&window.innerHeight>0&&!!d&&d.clientHeight>0&&!!document.getElementById('btnOpenRender')&&!!b&&b.clientWidth>0&&b.clientHeight>0&&!!r&&r.width>0&&r.height>0&&s&&s.visibility==='visible';return ok?'READY':'WAIT window='+window.innerHeight+' root='+ (d?d.clientWidth+'x'+d.clientHeight:'missing')+' body='+(b?b.clientWidth+'x'+b.clientHeight:'missing')+' bodyRect='+(b?b.getBoundingClientRect().width+'x'+b.getBoundingClientRect().height:'missing')+' cssHeight='+(s?s.height:'missing')+' display='+(s?s.display:'missing')+' header='+(r?r.width+'x'+r.height:'missing')})()"
                         ) { value ->
                             val nativeReady = webView.width > 0 && webView.height > 0 &&
                                 webView.measuredWidth > 0 && webView.measuredHeight > 0 &&
@@ -93,9 +93,9 @@ class NativeRenderPipelineInstrumentedTest {
                         }
                     }
                 }
-                latch.await(1, TimeUnit.SECONDS)
+                latch.await(500, TimeUnit.MILLISECONDS)
                 if (pageState == "\"READY\"") return@use
-                SystemClock.sleep(250)
+                SystemClock.sleep(100)
             }
             assertTrue("Editor WebView did not expose a visible startup UI: $pageState", pageState == "\"READY\"")
         }
