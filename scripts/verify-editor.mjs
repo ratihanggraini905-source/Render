@@ -27,7 +27,7 @@ const required = [
   "const mode=state.viz.mode||'bars'", "const anim = layer.anim || 'none'",
   'renderResolution', 'renderFps', 'renderAspect', 'renderVideoQuality',
   'renderAudioQuality', 'renderBitrateSlider', 'const restore =',
-  'function syncVideoLayers(', 'if (state.isPlaying) syncVideoLayers(state.currentTime, true)', 'syncVideoLayers(state.currentTime, false)',
+  'function syncVideoLayers(', 'const playbackPreviewFrameDue = state.isPlaying && (now - lastPlaybackPreviewFrameAt >= 33)', 'if (playbackPreviewFrameDue) syncVideoLayers(state.currentTime, true)', 'syncVideoLayers(state.currentTime, false)',
   'function waitForRenderMediaReady(', 'async function seekTimelineVideos(',
   'waitForNativeCallback(\'submitNativeFrame\'', 'waitForNativeCallback(\'finishNativeRender\'',
   'async function sampleTimelineAudio(projectTime, samplePlaybackRate = 1)', 'audioEngine.offlineFreqData = null',
@@ -74,7 +74,7 @@ assert.ok(html.includes('overflow-y: auto;') && html.includes('overscroll-behavi
 assert.ok(html.includes('touch-action: pan-y;'), 'RGB preset list must accept vertical touch scrolling');
 assert.ok(html.includes('.viz-overlay-pick svg rect'), 'Overlay visualizer thumbnails must animate vertically');
 assert.ok(html.includes('performance.now()*.001'), 'Idle visualizer animation must use a live clock');
-assert.ok(html.includes('idleVisualizerFrameDue') && html.includes('now - lastIdleVisualizerFrameAt >= 66'), 'Enabled visualizer must repaint while the editor is idle at a throttled frame rate');
+assert.ok(html.includes('liveAudioFrameDue', 'playbackPreviewFrameDue', 'idleVisualizerFrameDue') && html.includes('now - lastIdleVisualizerFrameAt >= 66'), 'Enabled visualizer must repaint while the editor is idle at a throttled frame rate');
 assert.ok(html.includes('const data=hasActiveAudio?audioEngine.getFreq():null'), 'Idle visualizer must use animated fallback values without active audio');
 assert.ok(html.includes('height: 100%;') && html.includes('overflow: hidden;'), 'Editor shell must stay inside the viewport instead of moving as one long page');
 assert.ok(html.includes('flex: 0 0 clamp(230px, 38dvh, 420px);'), 'Editor preview must retain a stable viewport slot');
