@@ -1951,7 +1951,9 @@
         if (info && info.supported && selected) {
           const type = selected.hardwareAccelerated ? 'hardware' : 'software';
           const gpuEncoder = selected.hardwareAccelerated === true && selected.softwareOnly !== true && selected.surfaceInput === true;
-          target.textContent = 'Encoder Android: AVC ' + type + ' ' + selected.name + ' • batas terdeteksi ' + selected.maxWidth + '×' + selected.maxHeight + ', ' + selected.maxFps + ' FPS. ' + (gpuEncoder ? 'Encoder hardware tersedia; GPU-to-GPU menunggu verifikasi decoder dan sesi render.' : 'Encoder kompatibel tersedia, tetapi bukan encoder hardware untuk GPU-to-GPU.');
+          const tier = info.recommendedEngine || 'HARDWARE_CODEC';
+          const tierLabel = ({GPU_HARDWARE:'GPU Hardware Render',HARDWARE_CODEC:'Hardware Codec',SOFTWARE_FALLBACK:'Software Fallback',LOW_MEMORY:'Low Memory Render'})[tier] || tier;
+          target.textContent = 'Mesin otomatis: ' + tierLabel + ' • AVC ' + type + ' ' + selected.name + ' • ' + (info.totalMemoryMb || '?') + ' MB RAM • ' + (info.hardwareAvcDecoderCount || 0) + ' decoder hardware. ' + (gpuEncoder ? 'Encoder Surface hardware terdeteksi; jalur GPU diverifikasi saat ekspor.' : 'Encoder GPU tidak tersedia; fallback codec digunakan.');
         } else {
           target.textContent = 'Encoder Android: input Surface AVC tidak ditemukan. Ekspor native tidak dapat dijalankan pada perangkat ini.';
         }
@@ -2219,7 +2221,9 @@
       bar.style.width = '0%';
       pct.textContent = '0%';
       try {
-        status.textContent = 'Menyiapkan encoder AVC/AAC native dan media timeline...';
+        status.textContent = lowMemoryMode
+          ? 'Low Memory Render aktif • resolusi maksimal 720p, 24 FPS, bitrate 4 Mbps.'
+          : 'Mesin render otomatis: ' + (({GPU_HARDWARE:'GPU Hardware Render',HARDWARE_CODEC:'Hardware Codec',SOFTWARE_FALLBACK:'Software Fallback'})[deviceCaps.recommendedEngine] || 'Hardware Codec') + ' • menyiapkan media timeline...';
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         if (state.renderCancelled) throw new Error('Ekspor dibatalkan.');
         await waitForRenderMediaReady(duration);
