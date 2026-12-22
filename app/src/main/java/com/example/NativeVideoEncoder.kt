@@ -169,14 +169,18 @@ class NativeVideoEncoder(
     private fun drainEncoder(endOfStream: Boolean) {
         val encoder = codec ?: error("MediaCodec tidak tersedia")
         var sawEndOfStream = false
-        var idlePolls = 0
+        // Surface encoders on software-backed emulators can take several seconds to
+        // publish the final output buffer after EOS. Use a wall-clock deadline rather
+        // than a small fixed poll count, while still failing deterministically.
+        val eosDeadlineNanos = if (endOfStream) System.nanoTime() + 15_000_000_000L else Long.MAX_VALUE
         while (!sawEndOfStream) {
             val outputIndex = encoder.dequeueOutputBuffer(bufferInfo, if (endOfStream) 10_000L else 0L)
             when {
                 outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> {
                     if (!endOfStream) return
-                    idlePolls++
-                    check(idlePolls < 100) { "Timeout menunggu frame terakhir dari encoder" }
+                    check(System.nanoTime() < eosDeadlineNanos) {
+                        "Timeout 15 detik menunggu frame terakhir dari encoder"
+                    }
                 }
                 outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                     check(!muxerStarted) { "Format output encoder berubah lebih dari sekali" }
@@ -247,6 +251,11 @@ class NativeVideoEncoder(
         eglSurface = EGL14.eglCreateWindowSurface(eglDisplay, configs[0], surface, surfaceAttributes, 0)
         check(eglSurface != EGL14.EGL_NO_SURFACE) { "EGL window surface gagal dibuat" }
         makeEglCurrent()
+        // Do not let the EGL driver throttle producer swaps to a display refresh
+        // interval: this surface is consumed by MediaCodec, not displayed on screen.
+        check(EGL14.eglSwapInterval(eglDisplay, 0)) {
+            "Tidak dapat menonaktifkan EGL frame throttling untuk encoder"
+        }
     }
 
     private fun makeEglCurrent() {
