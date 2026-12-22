@@ -1,23 +1,9 @@
 name: Android Debug Build
 
 on:
-  push:
-    branches:
-      - main
-      - fix/animated-visualizer-preview
-      - fix/fast-render-functional-audit
-      - test/full-tools-functional-audit
-      - feature/frame-locked-render-preflight
-      - feature/native-encoder-capability-preflight
-      - feature/native-video-encoder-egl-stage1
-      - feature/native-timeline-audio-render-stage2
-      - feature/render-throughput-optimization
-      - test/native-render-throughput-final
-      - fix/editor-audio-playback-performance
   pull_request:
     branches:
       - main
-      - fix/animated-visualizer-preview
   workflow_dispatch:
 
 concurrency:
