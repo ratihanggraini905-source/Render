@@ -430,7 +430,8 @@ class MainActivity : ComponentActivity() {
                     val activeEncoder = NativeVideoEncoder(
                         outputFile, width, height, fps,
                         (bitrateMbps.coerceIn(0.25f, 100f) * 1_000_000f).toInt(),
-                        audioTemp, durationUs, codecName
+                        audioTemp, durationUs, codecName,
+                        requireHardwareEncoder = true
                     )
                     encoder = activeEncoder
                     activeEncoder.start()
