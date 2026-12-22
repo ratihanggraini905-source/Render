@@ -45,6 +45,31 @@
       flex-direction: column;
     }
 
+    /* Use a viewport-fixed app shell in Android WebView. Percentage/dvh
+       heights on the body can resolve to zero in some WebView startup states.
+       A fixed inset shell gives the flex layout a concrete viewport rectangle. */
+    html {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      min-height: 100%;
+      overflow: hidden;
+    }
+
+    body {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      max-height: none;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      flex: none;
+    }
+
     .text-muted-gold {
       color: #d6c38d;
     }
@@ -281,6 +306,16 @@
     @keyframes vizPreviewBar { from { transform: scaleY(.32); opacity: .62; } to { transform: scaleY(1.08); opacity: 1; } }
     @keyframes vizPreviewPulse { from { transform: scale(.78); opacity: .62; } to { transform: scale(1.12); opacity: 1; } }
     @keyframes vizPreviewWave { from { transform: translateY(2px) scaleY(.78); opacity: .7; } to { transform: translateY(-2px) scaleY(1.12); opacity: 1; } }
+
+    /* Preset thumbnails are decorative previews; keep their 40 SVGs static.
+       The selected visualizer on the main canvas remains fully animated. */
+    #presetGrid .viz-preview-svg,
+    #presetGrid .viz-preview-svg *,
+    #presetGrid .viz-overlay-pick,
+    #presetGrid .viz-overlay-pick * {
+      animation: none !important;
+      transition: none !important;
+    }
 
     #toastBox {
       position: fixed;
@@ -632,6 +667,15 @@
         <button id="btnCloseRender" class="dark-btn w-6 h-6 rounded-full text-xs flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
       </div>
 
+        <div class="mb-2">
+          <label for="renderSpeedMode" class="text-muted-gold font-semibold block mb-0.5">Mode Render</label>
+          <select id="renderSpeedMode" class="w-full rounded px-2 py-1.5 text-[11px] font-semibold text-[#fbe89e]">
+            <option value="fast" selected>FAST — Prioritas kecepatan + encoder hardware</option>
+            <option value="balanced">BALANCED — Seimbang</option>
+            <option value="quality">HIGH QUALITY — Prioritas kualitas</option>
+          </select>
+          <p id="renderSpeedModeHint" class="text-[8px] text-muted-gold mt-1">720p • 24 FPS • bitrate 3 Mbps • AAC 128 kbps. Encoder hardware Android digunakan bila tersedia.</p>
+        </div>
       <!-- 2-COLUMN SETTINGS GRID -->
       <div class="grid grid-cols-2 gap-2">
         <!-- Kolom Kiri -->
@@ -689,7 +733,7 @@
             </div>
             <div>
               <label class="text-muted-gold font-semibold block mb-0.5">Audio Quality</label>
-              <select id="renderAudioQuality" class="w-full rounded px-1.5 py-1 text-[10px]"><option value="192" selected>192 kbps</option><option value="320">320 kbps</option></select>
+              <select id="renderAudioQuality" class="w-full rounded px-1.5 py-1 text-[10px]"><option value="128">128 kbps</option><option value="192" selected>192 kbps</option><option value="320">320 kbps</option></select>
             </div>
           </div>
           <div class="grid grid-cols-2 gap-1">
@@ -719,24 +763,26 @@
       <div id="nativeEncoderStatus" class="text-[9px] text-muted-gold font-mono px-1" aria-live="polite">Encoder Android: belum diperiksa.</div>
 
       <!-- PROGRESS & STATUS -->
-      <div class="space-y-1 pt-1 border-t border-[#d4af37]/25">
-        <div class="w-full h-2 bg-black rounded-full overflow-hidden border border-[#d4af37]/40">
-          <div id="renderBar" class="h-full bg-gradient-to-r from-[#d4af37] to-[#fbe89e] w-0 transition-all"></div>
+      <div id="renderProgressPanel" class="space-y-2 p-2 rounded-xl border border-[#d4af37]/35 bg-black/45" aria-live="polite" aria-atomic="true">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[10px] font-semibold tracking-wide text-[#fbe89e]">STATUS RENDER</span>
+          <span id="renderPctVal" class="font-mono text-sm font-bold text-[#fbe89e]">0%</span>
         </div>
-        <div class="flex items-center justify-between text-[9px]">
+        <div class="w-full h-3 bg-black rounded-full overflow-hidden border border-[#d4af37]/40">
+          <div id="renderBar" class="h-full bg-gradient-to-r from-[#d4af37] to-[#fbe89e] w-0 transition-all duration-150"></div>
+        </div>
+        <div class="flex items-center gap-2 text-[10px]">
+          <i id="renderActivityIcon" class="fa-solid fa-circle-check text-[#d4af37]"></i>
           <span id="renderStatus" class="text-muted-gold font-mono">Siap untuk ekspor MP4 native.</span>
-          <span id="renderPctVal" class="font-mono font-bold text-[#fbe89e]">0%</span>
         </div>
       </div>
 
-      <!-- ACTION BUTTONS -->
-      <div class="grid grid-cols-2 gap-1.5 pt-1">
-        <button id="btnStartRender" class="gold-btn py-2 rounded-xl text-[10px] tracking-wider uppercase flex items-center justify-center gap-1.5">
+      <!-- One primary button changes to CANCEL while rendering. -->
+      <div class="pt-1">
+        <button id="btnStartRender" type="button" aria-busy="false" class="gold-btn w-full py-3 rounded-xl text-xs tracking-wider uppercase font-bold flex items-center justify-center gap-2">
           <i class="fa-solid fa-play"></i><span>RENDER</span>
         </button>
-        <button id="btnCancelRender" class="dark-btn py-2 rounded-xl text-[10px] tracking-wider uppercase text-red-300 flex items-center justify-center gap-1.5">
-          <i class="fa-solid fa-stop"></i><span>CANCEL</span>
-        </button>
+        <button id="btnCancelRender" type="button" class="hidden" aria-hidden="true" tabindex="-1">CANCEL</button>
       </div>
 
       <!-- POST-RENDER ACTIONS -->
@@ -1062,16 +1108,28 @@
           this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
         }
         if (this.analyser) this.analyser.smoothingTimeConstant = state.viz.smooth;
-        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
       },
       attachAudioElement(el) {
-        this.ensure();
-        if (!this.ctx || !el) return;
-        try { if (this.source) this.source.disconnect(); } catch (e) {}
-        let node = this.sourceMap.get(el);
-        if (!node) { node = this.ctx.createMediaElementSource(el); this.sourceMap.set(el, node); }
-        this.source = node;
-        this.source.connect(this.analyser);
+        if (!this.ctx || this.ctx.state !== 'running' || !el) return false;
+        try {
+          if (this.source && this.source !== this.sourceMap.get(el)) this.source.disconnect();
+          let node = this.sourceMap.get(el);
+          if (!node) {
+            node = this.ctx.createMediaElementSource(el);
+            this.sourceMap.set(el, node);
+          }
+          this.source = node;
+          node.connect(this.analyser);
+          // Once routed through Web Audio, use the gain node as the single
+          // volume control to avoid inconsistent element-volume behavior.
+          el.volume = 1;
+          const volume = parseFloat(document.getElementById('audioVolume').value || '1');
+          this.gain.gain.setValueAtTime(volume, this.ctx.currentTime);
+          return true;
+        } catch (error) {
+          console.warn('Visualizer audio routing unavailable; keeping media playback native.', error);
+          return false;
+        }
       },
       getFreq() {
         if (this.offlineFreqData) return this.offlineFreqData;
@@ -1523,7 +1581,9 @@
         if (state.audioEl) state.audioEl.pause();
         state.audioEl = item.el;
         state.audioEl.muted = false;
-        audioEngine.attachAudioElement(state.audioEl);
+        // Keep imported audio on the native HTMLMediaElement path until the user
+        // explicitly starts playback. Creating/routing an AudioContext during import
+        // can leave WebView audio suspended or routed through an unresumed context.
         state.activeAudioId = item.id;
         state.viz.enabled = true;
         updateVizButton();
@@ -1590,16 +1650,8 @@
     };
 
     function presetIconMarkup(index) {
-      const hue = (index * 47 + 185) % 360;
-      const color = `hsl(${hue},95%,62%)`;
-      const mode = index % 8;
-      if (mode === 1) return `<svg class="viz-preview-svg w-full h-full" viewBox="0 0 48 30" aria-hidden="true"><circle cx="24" cy="15" r="8" fill="none" stroke="${color}" stroke-width="3"/><circle cx="24" cy="15" r="13" fill="none" stroke="${color}" stroke-width="1.5" stroke-dasharray="2 3"/></svg>`;
-      if (mode === 2 || mode === 6) return `<svg class="viz-preview-svg w-full h-full" viewBox="0 0 48 30" aria-hidden="true"><path d="M1 15 Q7 2 13 15 T25 15 T37 15 T49 15" fill="none" stroke="${color}" stroke-width="2.8" stroke-linecap="round"/><path d="M1 22 Q7 10 13 22 T25 22 T37 22 T49 22" fill="none" stroke="hsl(${(hue+75)%360},95%,65%)" stroke-width="1.7"/></svg>`;
-      if (mode === 3 || mode === 7) return `<svg class="viz-preview-svg w-full h-full" viewBox="0 0 48 30" aria-hidden="true"><g fill="${color}">${Array.from({length:24},(_,n)=>{const x=4+(n%8)*5.7,y=4+Math.floor(n/8)*8;return `<rect x="${x}" y="${y}" width="3.2" height="${3+((n*7+index)%4)}" rx="1"/>`;}).join('')}</g></svg>`;
-      if (mode === 4) return `<svg class="viz-preview-svg w-full h-full" viewBox="0 0 48 30" aria-hidden="true"><g stroke="${color}" stroke-width="1.8" stroke-linecap="round">${Array.from({length:18},(_,n)=>{const a=n*Math.PI/9,cx=24,cy=15;return `<path d="M${cx+Math.cos(a)*5} ${cy+Math.sin(a)*5} L${cx+Math.cos(a)*13} ${cy+Math.sin(a)*13}"/>`;}).join('')}</g></svg>`;
-      if (mode === 5) return `<svg class="viz-preview-svg w-full h-full" viewBox="0 0 48 30" aria-hidden="true"><path d="M24 2 L44 15 L24 28 L4 15 Z" fill="none" stroke="${color}" stroke-width="2.4"/><path d="M24 7 L36 15 L24 23 L12 15 Z" fill="none" stroke="hsl(${(hue+100)%360},95%,65%)" stroke-width="1.5"/></svg>`;
-      const heights=Array.from({length:12},(_,n)=>Math.max(3,5+((n*13+index*7)%18)));
-      return `<svg class="viz-preview-svg w-full h-full" viewBox="0 0 48 30" aria-hidden="true"><g fill="${color}">${heights.map((h,n)=>`<rect x="${2+n*3.8}" y="${27-h}" width="2.6" height="${h}" rx="1"/>`).join('')}</g></svg>`;
+      // Lightweight numeric selector: no SVG, animated preview, or per-preset drawing.
+      return String(index + 1).padStart(2, '0');
     }
 
     function renderPresetGrid() {
@@ -1608,7 +1660,7 @@
       let html = '';
       for (let i = 0; i < 40; i++) {
         const active = state.viz.preset === i;
-        html += `<button type="button" onclick="applyPreset(${i})" aria-label="RGB Visualizer preset ${i + 1}" title="RGB Visualizer preset ${i + 1}" class="${active ? 'gold-btn' : 'dark-btn'} rounded-lg p-1 flex flex-col items-center gap-0.5 text-[9px] font-mono"><span class="w-full h-8">${presetIconMarkup(i)}</span><span>P${i + 1}</span></button>`;
+        html += `<button type="button" onclick="applyPreset(${i})" aria-label="RGB Visualizer preset ${i + 1}" title="RGB Visualizer preset ${i + 1}" class="${active ? 'gold-btn' : 'dark-btn'} rounded-lg p-1 flex flex-col items-center gap-0.5 text-[9px] font-mono"><span class="w-full h-8 flex items-center justify-center text-lg font-bold tracking-wide text-[#fbe89e]">${presetIconMarkup(i)}</span><span>PRESET ${i + 1}</span></button>`;
       }
       grid.innerHTML = html;
       // Rebuilding the buttons to highlight a preset must not jump the user's
@@ -1687,11 +1739,30 @@
           syncVideoLayers(0, false);
           return;
         }
-        audioEngine.ensure();
         if (state.audioEl) {
-          try { await state.audioEl.play(); state.isPlaying = true; playIcon.className = 'fa-solid fa-stop text-xs'; }
-          catch (e) { state.isPlaying = true; playIcon.className = 'fa-solid fa-stop text-xs'; }
-          syncVideoLayers(state.audioEl.currentTime || state.currentTime, true);
+          // Resume WebAudio before creating a MediaElementSource. Once an element is
+          // captured by WebAudio it cannot return to the browser's native audio route.
+          // If the context cannot start, leave the element untouched so audio remains audible.
+          audioEngine.ensure();
+          if (audioEngine.ctx && audioEngine.ctx.state === 'suspended') {
+            try { await audioEngine.ctx.resume(); } catch (error) {
+              console.warn('AudioContext resume failed; using native media playback.', error);
+            }
+          }
+          if (audioEngine.ctx && audioEngine.ctx.state === 'running') {
+            audioEngine.attachAudioElement(state.audioEl);
+          }
+          try {
+            await state.audioEl.play();
+            state.isPlaying = true;
+            state.lastFrameTime = 0;
+            playIcon.className = 'fa-solid fa-stop text-xs';
+          } catch (e) {
+            state.isPlaying = false;
+            playIcon.className = 'fa-solid fa-play text-xs';
+            showToast('Audio tidak dapat diputar. Periksa format atau akses file audio.');
+          }
+          syncVideoLayers(state.audioEl.currentTime || state.currentTime, state.isPlaying);
         } else {
           state.isPlaying = true;
           playIcon.className = 'fa-solid fa-stop text-xs';
@@ -1711,7 +1782,15 @@
       document.getElementById('audioVolume').addEventListener('input', (e) => {
         const v = parseFloat(e.target.value);
         document.getElementById('audioVolumeVal').textContent = `${Math.round(v * 100)}%`;
-        if (state.audioEl) state.audioEl.volume = v;
+        if (state.audioEl) {
+          const routed = audioEngine.ctx && audioEngine.ctx.state === 'running' &&
+            audioEngine.source && audioEngine.source === audioEngine.sourceMap.get(state.audioEl);
+          if (routed && audioEngine.gain) {
+            audioEngine.gain.gain.setTargetAtTime(v, audioEngine.ctx.currentTime, 0.015);
+          } else {
+            state.audioEl.volume = v;
+          }
+        }
       });
 
       document.getElementById('btnToggleMic').addEventListener('click', () => audioEngine.toggleMic());
@@ -1871,7 +1950,10 @@
         const selected = info && info.selected;
         if (info && info.supported && selected) {
           const type = selected.hardwareAccelerated ? 'hardware' : 'software';
-          target.textContent = 'Encoder Android: AVC ' + type + ' ' + selected.name + ' • batas terdeteksi ' + selected.maxWidth + '×' + selected.maxHeight + ', ' + selected.maxFps + ' FPS. Jalur render native aktif.';
+          const gpuEncoder = selected.hardwareAccelerated === true && selected.softwareOnly !== true && selected.surfaceInput === true;
+          const tier = info.recommendedEngine || 'HARDWARE_CODEC';
+          const tierLabel = ({GPU_HARDWARE:'GPU Hardware Render',HARDWARE_CODEC:'Hardware Codec',SOFTWARE_FALLBACK:'Software Fallback',LOW_MEMORY:'Low Memory Render'})[tier] || tier;
+          target.textContent = 'Mesin otomatis: ' + tierLabel + ' • AVC ' + type + ' ' + selected.name + ' • ' + (info.totalMemoryMb || '?') + ' MB RAM • ' + (info.hardwareAvcDecoderCount || 0) + ' decoder hardware. ' + (gpuEncoder ? 'Encoder Surface hardware terdeteksi; jalur GPU diverifikasi saat ekspor.' : 'Encoder GPU tidak tersedia; fallback codec digunakan.');
         } else {
           target.textContent = 'Encoder Android: input Surface AVC tidak ditemukan. Ekspor native tidak dapat dijalankan pada perangkat ini.';
         }
@@ -1903,6 +1985,29 @@
       });
       document.getElementById('renderResolution').addEventListener('change', updateEstimates);
       document.getElementById('renderFps').addEventListener('change', updateEstimates);
+      document.getElementById('renderSpeedMode').addEventListener('change', applyRenderSpeedMode);
+
+      function applyRenderSpeedMode() {
+        const mode = document.getElementById('renderSpeedMode').value;
+        const presets = {
+          fast: {resolution: '720', fps: '24', quality: 'low', bitrate: '3', audio: '128',
+            hint: '720p • 24 FPS • bitrate 3 Mbps • AAC 128 kbps. Mengurangi beban frame dan transfer untuk ekspor lebih cepat.'},
+          balanced: {resolution: '1080', fps: '30', quality: 'medium', bitrate: '5', audio: '192',
+            hint: '1080p • 30 FPS • bitrate 5 Mbps • AAC 192 kbps. Seimbang antara kecepatan dan detail.'},
+          quality: {resolution: '1080', fps: '30', quality: 'high', bitrate: '8', audio: '192',
+            hint: '1080p • 30 FPS • bitrate 8 Mbps • AAC 192 kbps. Detail lebih tinggi dengan proses lebih berat.'}
+        };
+        const preset = presets[mode] || presets.fast;
+        document.getElementById('renderResolution').value = preset.resolution;
+        document.getElementById('renderFps').value = preset.fps;
+        document.getElementById('renderVideoQuality').value = preset.quality;
+        document.getElementById('renderBitrateSlider').value = preset.bitrate;
+        document.getElementById('renderBitrateVal').textContent = Number(preset.bitrate).toFixed(1) + ' Mbps';
+        document.getElementById('renderAudioQuality').value = preset.audio;
+        document.getElementById('renderSpeedModeHint').textContent = preset.hint;
+        updateEstimates();
+      }
+      applyRenderSpeedMode();
 
       function updateEstimates() {
         const bitrate = parseFloat(document.getElementById('renderBitrateSlider').value) || 8;
@@ -1911,22 +2016,43 @@
         document.getElementById('renderEstSize').textContent = `${sizeMB.toFixed(1)} MB`;
       }
 
-      document.getElementById('btnStartRender').addEventListener('click', () => {
+      const renderButton = document.getElementById('btnStartRender');
+      const renderActivityIcon = document.getElementById('renderActivityIcon');
+      function setRenderUi(active, cancelling = false) {
+        renderButton.disabled = cancelling;
+        renderButton.setAttribute('aria-busy', String(active));
+        renderButton.className = active
+          ? 'dark-btn w-full py-3 rounded-xl text-xs tracking-wider uppercase font-bold text-red-300 flex items-center justify-center gap-2'
+          : 'gold-btn w-full py-3 rounded-xl text-xs tracking-wider uppercase font-bold flex items-center justify-center gap-2';
+        renderButton.innerHTML = active
+          ? '<i class="fa-solid ' + (cancelling ? 'fa-spinner fa-spin' : 'fa-stop') + '"></i><span>' + (cancelling ? 'MEMBATALKAN...' : 'BATAL RENDER') + '</span>'
+          : '<i class="fa-solid fa-play"></i><span>RENDER</span>';
+        if (renderActivityIcon) {
+          renderActivityIcon.className = active
+            ? 'fa-solid ' + (cancelling ? 'fa-spinner fa-spin' : 'fa-circle-notch fa-spin') + ' text-[#fbe89e]'
+            : 'fa-solid fa-circle-check text-[#d4af37]';
+        }
+      }
+      window.setRenderUi = setRenderUi;
+      function cancelWebRender() {
+        if (!state.isRendering || state.renderCancelled) return;
+        state.renderCancelled = true;
+        state.isPlaying = false;
+        if (state.audioEl) state.audioEl.pause();
+        setRenderUi(true, true);
+        document.getElementById('renderStatus').textContent = 'Permintaan pembatalan dikirim...';
+        if (window.Android && typeof window.Android.cancelNativeRender === 'function') {
+          try { window.Android.cancelNativeRender(); } catch (error) { console.warn('Gagal mengirim pembatalan render.', error); }
+        }
+        showToast('Membatalkan render...');
+      }
+      renderButton.addEventListener('click', () => {
+        if (state.isRendering) { cancelWebRender(); return; }
         state.renderCancelled = false;
         document.getElementById('postRenderActions').classList.add('hidden');
         startWebRender();
       });
-
-      document.getElementById('btnCancelRender').addEventListener('click', () => {
-        state.renderCancelled = true;
-        state.isPlaying = false;
-        if (state.audioEl) state.audioEl.pause();
-        if (window.Android && typeof window.Android.cancelNativeRender === 'function') { try { window.Android.cancelNativeRender(); } catch (err) {} }
-        document.getElementById('renderBar').style.width = '0%';
-        document.getElementById('renderStatus').textContent = 'Membatalkan ekspor...';
-        document.getElementById('renderPctVal').textContent = '0%';
-        showToast('Pembatalan ekspor diminta');
-      });
+      document.getElementById('btnCancelRender').addEventListener('click', cancelWebRender);
     }
 
     window.updateRenderProgress = function(pct, statusMsg) {
@@ -1946,7 +2072,7 @@
     function waitForNativeCallback(method, ...args) {
       const callbackId = 'native_render_' + (++nativeRenderSequence);
       return new Promise((resolve, reject) => {
-        const timeoutMs = method === 'submitNativeFrame' ? 60000 : 180000;
+        const timeoutMs = method === 'submitNativeFrame' ? 60000 : (method === 'renderNativeGpuVideo' || method === 'renderNativeStillImage') ? 660000 : 180000;
         const timer = setTimeout(() => {
           nativeRenderWaiters.delete(callbackId);
           reject(new Error('Timeout menunggu respons encoder native.'));
@@ -1956,16 +2082,36 @@
         catch (error) { clearTimeout(timer); nativeRenderWaiters.delete(callbackId); reject(error); }
       });
     }
-    function settleNativeCallback(callbackId, error) {
+    function settleNativeCallback(callbackId, error, result) {
       const waiter = nativeRenderWaiters.get(callbackId);
       if (!waiter) return;
       nativeRenderWaiters.delete(callbackId);
       clearTimeout(waiter.timer);
-      if (error) waiter.reject(new Error(String(error))); else waiter.resolve();
+      if (error) waiter.reject(new Error(String(error))); else waiter.resolve(result || undefined);
     }
     window.onNativeRenderStarted = settleNativeCallback;
     window.onNativeFrameComplete = settleNativeCallback;
     window.onNativeRenderFinished = settleNativeCallback;
+    window.onNativeGpuRenderFinished = settleNativeCallback;
+    window.onNativeGpuRenderStage = function(callbackId, stage, detail) {
+      const labels = {
+        audio: 'Tahap 1/5 • ' + (detail || 'Menyiapkan audio AAC'),
+        encoder: 'Tahap 2/5 • ' + (detail || 'Membuka encoder hardware'),
+        decoder: 'Tahap 3/5 • ' + (detail || 'Membuka decoder dan Surface GPU'),
+        finalize: 'Tahap 4/5 • ' + (detail || 'Menyelesaikan MP4'),
+        save: 'Tahap 5/5 • ' + (detail || 'Menyimpan hasil')
+      };
+      const status = document.getElementById('renderStatus');
+      if (status) status.textContent = labels[stage] || detail || 'Menyiapkan mesin render...';
+      const pct = document.getElementById('renderPctVal');
+      if (pct && stage !== 'save') pct.textContent = 'Menyiapkan';
+    };
+    window.onNativeGpuRenderProgress = function(callbackId, progress) {
+      const value = Math.max(0, Math.min(99, Number(progress) || 0));
+      document.getElementById('renderBar').style.width = value + '%';
+      document.getElementById('renderPctVal').textContent = value + '%';
+      document.getElementById('renderStatus').textContent = 'GPU-to-GPU • frame video diproses: ' + value + '%';
+    };
 
     async function seekTimelineVideos(projectTime) {
       const waits = [];
@@ -2049,7 +2195,9 @@
       const quality = document.getElementById('renderVideoQuality').value;
       // Match the intermediate JPEG payload to the selected output quality. Lower tiers
       // transfer fewer bytes through the WebView bridge; Ultra retains extra headroom.
-      const frameTransferQuality = ({low:0.78,medium:0.84,high:0.90,ultra:0.94})[quality] || 0.90;
+      // FAST/Low mode uses a smaller intermediate JPEG to reduce WebView bridge payload and per-frame transfer cost.
+      // Higher quality tiers retain their existing image fidelity.
+      const frameTransferQuality = ({low:0.70,medium:0.84,high:0.90,ultra:0.94})[quality] || 0.90;
       const qualityBitrate = ({low:3,medium:5,high:8,ultra:16})[quality] || 8;
       const requestedBitrate = Math.max(1, Math.min(20, parseFloat(document.getElementById('renderBitrateSlider').value) || qualityBitrate));
       const maxCodecBitrate = Number(codecCaps && codecCaps.maxBitrate) > 0 ? Number(codecCaps.maxBitrate) / 1000000 : 20;
@@ -2069,10 +2217,85 @@
       canvas.width = width; canvas.height = outHeight;
       const restore = () => { canvas.width = oldSize.width; canvas.height = oldSize.height; drawFrame(ctx, canvas.width, canvas.height, state.currentTime, false); };
       state.isRendering = true; state.renderCancelled = false; state.isPlaying = false; state.currentTime = 0;
+      window.setRenderUi(true);
+      bar.style.width = '0%';
+      pct.textContent = '0%';
       try {
-        status.textContent = 'Menyiapkan encoder AVC/AAC native dan media timeline...';
+        status.textContent = lowMemoryMode
+          ? 'Low Memory Render aktif • resolusi maksimal 720p, 24 FPS, bitrate 4 Mbps.'
+          : 'Mesin render otomatis: ' + (({GPU_HARDWARE:'GPU Hardware Render',HARDWARE_CODEC:'Hardware Codec',SOFTWARE_FALLBACK:'Software Fallback'})[deviceCaps.recommendedEngine] || 'Hardware Codec') + ' • menyiapkan media timeline...';
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        if (state.renderCancelled) throw new Error('Ekspor dibatalkan.');
         await waitForRenderMediaReady(duration);
         const title = (document.getElementById('renderFileName').value || 'fast-render-studio').replace(/[^a-z0-9_-]/gi, '_');
+        // Use the native decoder -> SurfaceTexture/OES -> EGL encoder route only
+        // for a single full-frame video layer with no Canvas overlays. Complex
+        // projects keep the established compositor path so visual output is preserved.
+        const visibleLayers = state.layers.filter(layer => layer.visible);
+        const gpuImageLayer = visibleLayers.length === 1 && visibleLayers[0].type === 'image'
+          ? visibleLayers[0] : null;
+        const gpuImageItem = gpuImageLayer && mediaRegistry.get(gpuImageLayer.mediaId);
+        const gpuImage = gpuImageItem && gpuImageItem.el;
+        const stillImageEligible = !!gpuImageLayer && !!gpuImage &&
+          !state.viz.enabled &&
+          !!(codecCaps && codecCaps.hardwareAccelerated === true) &&
+          Math.abs(Number(gpuImageLayer.startTime) || 0) < 0.001 &&
+          Number(gpuImageLayer.duration) >= duration - 0.05;
+        if (stillImageEligible && window.Android && typeof window.Android.renderNativeStillImage === 'function') {
+          try {
+            status.textContent = 'Menggambar gambar sekali dan mengunggah tekstur ke GPU...';
+            drawFrame(ctx, width, outHeight, 0, true, true);
+            const stillFrame = canvas.toDataURL('image/jpeg', frameTransferQuality);
+            const stillDiagnostic = await waitForNativeCallback(
+              'renderNativeStillImage', stillFrame, width, outHeight, fps,
+              bitrate, audioBitrateKbps, audioGain, duration, state.activeAudioId || '',
+              title, (codecCaps && codecCaps.name) || ''
+            );
+            bar.style.width = '100%';
+            pct.textContent = '100%';
+            status.textContent = 'GPU still-image aktif • ' + (stillDiagnostic || 'tekstur gambar diunggah sekali') + '.';
+            showToast('Render gambar GPU selesai. MP4 tersimpan di Galeri.');
+            return;
+          } catch (stillError) {
+            const stillMessage = String(stillError && stillError.message || stillError);
+            if (stillMessage.toLowerCase().includes('dibatalkan')) throw stillError;
+            status.textContent = 'GPU gambar gagal: ' + stillMessage.slice(0, 140) + '. Beralih ke render kompatibel...';
+            showToast('GPU gambar gagal • renderer kompatibel digunakan');
+          }
+        }
+        const gpuVideoLayer = visibleLayers.length === 1 && visibleLayers[0].type === 'video'
+          ? visibleLayers[0] : null;
+        const gpuVideoItem = gpuVideoLayer && mediaRegistry.get(gpuVideoLayer.mediaId);
+        const gpuVideo = gpuVideoItem && gpuVideoItem.el;
+        const gpuEligible = !!gpuVideoLayer && !!gpuVideo &&
+          !state.viz.enabled &&
+          !!(codecCaps && codecCaps.hardwareAccelerated === true) &&
+          Math.abs(Number(gpuVideoLayer.startTime) || 0) < 0.001 &&
+          Number(gpuVideoLayer.duration) >= duration - 0.05 &&
+          gpuVideo.videoWidth > 0 && gpuVideo.videoHeight > 0 &&
+          Math.abs((gpuVideo.videoWidth / gpuVideo.videoHeight) - ratio) <= 0.015;
+        if (gpuEligible && window.Android && typeof window.Android.renderNativeGpuVideo === 'function') {
+          try {
+            status.textContent = 'Menyiapkan decoder MediaCodec dan jalur GPU-to-GPU...';
+            const gpuDiagnostic = await waitForNativeCallback(
+              'renderNativeGpuVideo', gpuVideoLayer.mediaId, width, outHeight, fps,
+              bitrate, audioBitrateKbps, audioGain, duration, state.activeAudioId || '',
+              title, (codecCaps && codecCaps.name) || ''
+            );
+            bar.style.width = '100%';
+            pct.textContent = '100%';
+            status.textContent = 'GPU-to-GPU aktif • ' + (gpuDiagnostic || 'decoder dan encoder hardware terverifikasi') + '.';
+            showToast('Render GPU-to-GPU selesai. MP4 tersimpan di Galeri.');
+            return;
+          } catch (gpuError) {
+            const gpuMessage = String(gpuError && gpuError.message || gpuError);
+            if (gpuMessage.toLowerCase().includes('dibatalkan')) throw gpuError;
+            // Any unsupported decoder/driver/format failure safely falls back to
+            // the established Canvas compositor instead of failing the user's export.
+            status.textContent = 'GPU langsung gagal: ' + gpuMessage.slice(0, 140) + '. Beralih ke render kompatibel...';
+            showToast('GPU langsung gagal: ' + gpuMessage.slice(0, 90) + ' • renderer kompatibel digunakan');
+          }
+        }
         await waitForNativeCallback('startNativeRender', width, outHeight, fps, bitrate, audioBitrateKbps, audioGain, duration, state.activeAudioId || '', title, (codecCaps && codecCaps.name) || '');
         const total = Math.ceil(duration * fps);
         // Audio spectrum does not need a new analyser capture for every encoded frame.
@@ -2080,17 +2303,19 @@
         // latest spectrum on the intervening frames. This preserves smooth video FPS.
         const audioSampleEvery = Math.max(1, Math.ceil(fps / 15));
         const renderStartedAt = performance.now();
+        // Skip asynchronous video seeking entirely for projects without visible video layers.
+        const hasVisibleVideoLayers = state.layers.some(layer => layer.visible && layer.type === 'video');
         for (let i = 0; i < total; i++) {
           if (state.renderCancelled) throw new Error('Ekspor dibatalkan.');
           const t = i / fps;
-          await seekTimelineVideos(t);
+          if (hasVisibleVideoLayers) await seekTimelineVideos(t);
           if (state.viz.enabled && i % audioSampleEvery === 0) {
             const samplePlaybackRate = Math.min(8, Math.max(1, audioSampleEvery / fps * 60));
             await sampleTimelineAudio(t, samplePlaybackRate);
           }
           else if (!state.viz.enabled) audioEngine.offlineFreqData = null;
           state.currentTime = t;
-          syncVideoLayers(t, false);
+          if (hasVisibleVideoLayers) syncVideoLayers(t, false);
           drawFrame(ctx, width, outHeight, t, true, true);
           const data = canvas.toDataURL('image/jpeg', frameTransferQuality).split(',')[1];
           await waitForNativeCallback('submitNativeFrame', data, Math.round(t * 1000000));
@@ -2105,6 +2330,10 @@
         }
         if (state.renderCancelled) throw new Error('Ekspor dibatalkan.');
         status.textContent = 'Menggabungkan audio AAC dan video AVC ke MP4...';
+        pct.textContent = '99%';
+        bar.style.width = '99%';
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        if (state.renderCancelled) throw new Error('Ekspor dibatalkan.');
         await waitForNativeCallback('finishNativeRender');
         bar.style.width = '100%'; pct.textContent = '100%';
         status.textContent = 'Render native selesai. MP4 disimpan di Movies/FastRenderStudio.';
@@ -2113,8 +2342,17 @@
         if (window.Android && typeof window.Android.cancelNativeRender === 'function') { try { window.Android.cancelNativeRender(); } catch (_) {} }
         status.textContent = state.renderCancelled ? 'Ekspor dibatalkan.' : 'Render native gagal: ' + (error.message || error);
         showToast(state.renderCancelled ? 'Ekspor dibatalkan.' : 'Render native gagal.');
-      } finally { state.isRendering = false; state.isPlaying = false; syncVideoLayers(state.currentTime, false); restore(); }
+      } finally {
+        state.isRendering = false;
+        state.isPlaying = false;
+        window.setRenderUi(false);
+        syncVideoLayers(state.currentTime, false);
+        restore();
+      }
     }
+    let lastIdleVisualizerFrameAt = 0;
+    let lastPlaybackPreviewFrameAt = 0;
+    let lastLiveAudioFrameAt = 0;
     function loop(now) {
       if (state.isPlaying) {
         const dt = (now - (state.lastFrameTime || now)) / 1000;
@@ -2126,13 +2364,27 @@
           if (state.duration > 0 && state.currentTime >= state.duration) {
             state.currentTime = state.duration;
             state.isPlaying = false;
+            syncVideoLayers(state.currentTime, false);
             document.getElementById('playIcon').className = 'fa-solid fa-play text-xs';
           }
         }
       }
-      syncVideoLayers(state.currentTime, state.isPlaying);
+      // Cap editor preview work at 30 fps on mobile. Audio playback remains native;
+      // reducing canvas paints and video-layer scans prevents the UI thread from
+      // competing with WebView media decoding and audio output.
+      const playbackPreviewFrameDue = state.isPlaying && (now - lastPlaybackPreviewFrameAt >= 33);
+      if (playbackPreviewFrameDue) {
+        lastPlaybackPreviewFrameAt = now;
+        syncVideoLayers(state.currentTime, true);
+      }
       const liveAudio = !state.isRendering && !!(audioEngine.micStream || (state.audioEl && !state.audioEl.paused && !state.audioEl.ended));
-      if (state.isPlaying || liveAudio || (!state.isRendering && state.viz.enabled)) {
+      const liveAudioFrameDue = liveAudio && (now - lastLiveAudioFrameAt >= 33);
+      if (liveAudioFrameDue) lastLiveAudioFrameAt = now;
+      // Keep the idle visualizer at 15 fps while paused.
+      const idleVisualizerFrameDue = !state.isRendering && state.viz.enabled &&
+        !state.isPlaying && !liveAudio && (now - lastIdleVisualizerFrameAt >= 66);
+      if (playbackPreviewFrameDue || liveAudioFrameDue || idleVisualizerFrameDue) {
+        if (idleVisualizerFrameDue) lastIdleVisualizerFrameAt = now;
         document.getElementById('timeDisplay').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(Math.ceil(state.duration))}`;
         document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(Math.ceil(state.duration))}`;
         if (!isTimelineSeeking) document.getElementById('timelineScrubber').value = state.currentTime;

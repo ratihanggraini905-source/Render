@@ -3,6 +3,8 @@ package com.example
 import android.graphics.Bitmap
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
+import android.os.Build
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.media.MediaExtractor
@@ -15,6 +17,8 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.Semaphore
 
 /**
  * Native AVC video encoder: timestamped EGL frames are encoded directly to MP4.
@@ -30,8 +34,15 @@ class NativeVideoEncoder(
     private val bitrate: Int = 8_000_000,
     private val audioFile: File? = null,
     private val audioDurationUs: Long = Long.MAX_VALUE,
-    private val codecName: String? = null
+    private val codecName: String? = null,
+    private val requireHardwareEncoder: Boolean = false
 ) : AutoCloseable {
+    val outputWidth: Int get() = width
+    val outputHeight: Int get() = height
+    @Volatile var selectedEncoderName: String? = null
+        private set
+    @Volatile var selectedEncoderHardware: Boolean = false
+        private set
     private var codec: MediaCodec? = null
     private var muxer: MediaMuxer? = null
     private var inputSurface: Surface? = null
@@ -41,20 +52,32 @@ class NativeVideoEncoder(
     private var program = 0
     private var textureId = 0
     private var textureInitialized = false
+    // Optional decoder-to-encoder GPU path. SurfaceTexture and its OES texture
+    // are created on this encoder EGL context and must be updated on this thread.
+    private var decoderTextureId = 0
+    private var decoderSurfaceTexture: android.graphics.SurfaceTexture? = null
+    private var decoderInputSurface: Surface? = null
+    private var decoderProgram = 0
+    private var decoderTextureMatrixHandle = -1
+    private var decoderSamplerHandle = -1
+    private val decoderFrameSemaphore = Semaphore(0)
     private var positionHandle = -1
     private var textureHandle = -1
     private var samplerHandle = -1
     private var positionBuffer: FloatBuffer? = null
     private var textureBuffer: FloatBuffer? = null
-    private var trackIndex = -1
+    @Volatile private var trackIndex = -1
     private var audioTrackIndex = -1
     private var audioExtractor: MediaExtractor? = null
     private var audioFormat: MediaFormat? = null
-    private var muxerStarted = false
+    @Volatile private var muxerStarted = false
     private var started = false
     private var finished = false
     private var lastPresentationTimeUs = -1L
-    private val bufferInfo = MediaCodec.BufferInfo()
+    @Volatile private var encoderDrainFailure: Throwable? = null
+    @Volatile private var encoderDrainStopRequested = false
+    @Volatile private var encoderDrainSawEos = false
+    private var encoderDrainThread: Thread? = null
 
     init {
         require(width >= 2 && height >= 2 && width % 2 == 0 && height % 2 == 0) {
@@ -77,12 +100,67 @@ class NativeVideoEncoder(
                 setInteger(MediaFormat.KEY_FRAME_RATE, fps)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
             }
-            val selectedEncoder = codecName?.takeIf { it.isNotBlank() }?.let { name -> MediaCodec.createByCodecName(name) }
-                ?: MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-            codec = selectedEncoder.also {
-                it.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                inputSurface = it.createInputSurface()
-                it.start()
+            val encoderInfos = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+                .filter { info ->
+                    if (!info.isEncoder || info.supportedTypes.none {
+                            it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true)
+                        }) return@filter false
+                    if (requireHardwareEncoder &&
+                        (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                            !info.isHardwareAccelerated || info.isSoftwareOnly)
+                    ) return@filter false
+                    try {
+                        val caps = info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                        val video = caps.videoCapabilities ?: return@filter false
+                        caps.colorFormats.contains(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface) &&
+                            video.isSizeSupported(width, height) &&
+                            video.bitrateRange.contains(bitrate) &&
+                            video.areSizeAndRateSupported(width, height, fps.toDouble())
+                    } catch (_: Exception) {
+                        false
+                    }
+                }
+                .sortedByDescending {
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                        it.isHardwareAccelerated && !it.isSoftwareOnly
+                }
+            val orderedEncoderNames = buildList {
+                codecName?.takeIf { it.isNotBlank() }?.let { requested ->
+                    if (encoderInfos.any { it.name == requested }) add(requested)
+                }
+                encoderInfos.forEach { info -> if (info.name !in this) add(info.name) }
+            }
+            check(orderedEncoderNames.isNotEmpty()) {
+                if (requireHardwareEncoder) {
+                    "Encoder AVC hardware dengan input Surface tidak mendukung ${width}x${height} @ ${fps} FPS dan bitrate ${bitrate}"
+                } else {
+                    "Encoder AVC dengan input Surface tidak mendukung konfigurasi output ini"
+                }
+            }
+            var lastEncoderError: Throwable? = null
+            for (name in orderedEncoderNames) {
+                var attempt: MediaCodec? = null
+                try {
+                    attempt = MediaCodec.createByCodecName(name)
+                    attempt.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                    val surface = attempt.createInputSurface()
+                    attempt.start()
+                    codec = attempt
+                    selectedEncoderName = name
+                    selectedEncoderHardware = encoderInfos.firstOrNull { it.name == name }?.let {
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && it.isHardwareAccelerated && !it.isSoftwareOnly
+                    } == true
+                    inputSurface = surface
+                    break
+                } catch (error: Throwable) {
+                    lastEncoderError = error
+                    try { attempt?.stop() } catch (_: Exception) {}
+                    try { attempt?.release() } catch (_: Exception) {}
+                }
+            }
+            check(codec != null && inputSurface != null) {
+                "Semua encoder AVC yang kompatibel gagal diinisialisasi" +
+                    (lastEncoderError?.message?.let { ": $it" } ?: "")
             }
             muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             audioFile?.takeIf { it.exists() && it.length() > 0L }?.let { audio ->
@@ -105,10 +183,143 @@ class NativeVideoEncoder(
             textureBuffer = floatBuffer(floatArrayOf(0f, 1f, 1f, 1f, 0f, 0f, 1f, 0f))
             textureId = createTexture()
             started = true
+            startEncoderDrainWorker()
         } catch (error: Throwable) {
             releaseResources()
             throw error
         }
+    }
+
+    /**
+     * Creates a decoder output Surface backed by an external OES texture in this
+     * encoder's EGL context. A MediaCodec decoder can render directly to the
+     * returned Surface; call renderDecoderTextureFrame() on the same thread after
+     * the decoder has produced a frame. The caller owns decoder lifecycle.
+     */
+    @Synchronized
+    fun createDecoderInputSurface(): Surface {
+        check(started && !finished) { "Encoder belum aktif atau sudah selesai" }
+        check(decoderInputSurface == null) { "Surface decoder sudah dibuat" }
+        makeEglCurrent()
+        val ids = IntArray(1)
+        GLES20.glGenTextures(1, ids, 0)
+        decoderTextureId = ids[0]
+        GLES20.glBindTexture(GLES11Ext_GL_TEXTURE_EXTERNAL_OES, decoderTextureId)
+        GLES20.glTexParameteri(GLES11Ext_GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext_GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext_GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES11Ext_GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        decoderProgram = createProgram(VERTEX_SHADER, OES_FRAGMENT_SHADER)
+        decoderTextureMatrixHandle = GLES20.glGetUniformLocation(decoderProgram, "uTextureMatrix")
+        decoderSamplerHandle = GLES20.glGetUniformLocation(decoderProgram, "uTexture")
+        val texture = android.graphics.SurfaceTexture(decoderTextureId)
+        texture.setDefaultBufferSize(width, height)
+        texture.setOnFrameAvailableListener { decoderFrameSemaphore.release() }
+        decoderSurfaceTexture = texture
+        return Surface(texture).also { decoderInputSurface = it }
+    }
+
+    /** Consume the latest decoder frame as a GPU texture and submit it to AVC. */
+    @Synchronized
+    fun renderDecoderTextureFrame(presentationTimeUs: Long) {
+        check(started && !finished) { "Encoder belum aktif atau sudah selesai" }
+        val texture = decoderSurfaceTexture ?: error("Surface decoder belum dibuat")
+        require(presentationTimeUs >= 0 && presentationTimeUs > lastPresentationTimeUs) {
+            "Timestamp frame harus meningkat secara monoton"
+        }
+        // SurfaceTexture callbacks arrive on an arbitrary thread. Wait for a real
+        // decoder buffer before latching it on the EGL/GL thread; otherwise updateTexImage()
+        // can silently reuse an older frame and produce duplicate output frames.
+        check(decoderFrameSemaphore.tryAcquire(5, TimeUnit.SECONDS)) {
+            "Timeout menunggu frame decoder pada SurfaceTexture"
+        }
+        makeEglCurrent()
+        texture.updateTexImage()
+        val transform = FloatArray(16)
+        texture.getTransformMatrix(transform)
+        GLES20.glViewport(0, 0, width, height)
+        GLES20.glUseProgram(decoderProgram)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES11Ext_GL_TEXTURE_EXTERNAL_OES, decoderTextureId)
+        val position = positionBuffer ?: error("Vertex buffer EGL tidak tersedia")
+        val coordinates = textureBuffer ?: error("Texture buffer EGL tidak tersedia")
+        position.position(0)
+        coordinates.position(0)
+        GLES20.glEnableVertexAttribArray(positionHandle)
+        GLES20.glVertexAttribPointer(positionHandle, 2, GLES20.GL_FLOAT, false, 0, position)
+        GLES20.glEnableVertexAttribArray(textureHandle)
+        GLES20.glVertexAttribPointer(textureHandle, 2, GLES20.GL_FLOAT, false, 0, coordinates)
+        GLES20.glUniform1i(decoderSamplerHandle, 0)
+        GLES20.glUniformMatrix4fv(decoderTextureMatrixHandle, 1, false, transform, 0)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        check(EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, presentationTimeUs * 1_000L)) {
+            "Gagal menetapkan timestamp frame EGL"
+        }
+        check(EGL14.eglSwapBuffers(eglDisplay, eglSurface)) { "Gagal mengirim frame decoder ke encoder EGL" }
+        lastPresentationTimeUs = presentationTimeUs
+        checkEncoderDrainHealthy()
+    }
+
+    /**
+     * Encode a still frame repeatedly without sending a bitmap/JPEG through the
+     * WebView bridge for every output frame. Upload the source texture once, then
+     * submit timestamped EGL swaps directly to the Surface encoder.
+     */
+    @Synchronized
+    fun renderStaticBitmap(
+        bitmap: Bitmap,
+        durationUs: Long,
+        isCancelled: () -> Boolean,
+        onProgress: (Int) -> Unit = {}
+    ): Int {
+        check(started && !finished) { "Encoder belum aktif atau sudah selesai" }
+        require(!bitmap.isRecycled) { "Bitmap sudah dilepas" }
+        require(bitmap.width == width && bitmap.height == height) {
+            "Ukuran gambar tidak sama dengan output ${width}x${height}"
+        }
+        require(durationUs > 0L) { "Durasi gambar tidak valid" }
+        makeEglCurrent()
+        GLES20.glViewport(0, 0, width, height)
+        GLES20.glUseProgram(program)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+        textureInitialized = true
+        val position = positionBuffer ?: error("Vertex buffer EGL tidak tersedia")
+        val coordinates = textureBuffer ?: error("Texture buffer EGL tidak tersedia")
+        position.position(0)
+        coordinates.position(0)
+        GLES20.glEnableVertexAttribArray(positionHandle)
+        GLES20.glVertexAttribPointer(positionHandle, 2, GLES20.GL_FLOAT, false, 0, position)
+        GLES20.glEnableVertexAttribArray(textureHandle)
+        GLES20.glVertexAttribPointer(textureHandle, 2, GLES20.GL_FLOAT, false, 0, coordinates)
+        GLES20.glUniform1i(samplerHandle, 0)
+        val totalFrames = ((durationUs * fps + 999_999L) / 1_000_000L).coerceAtLeast(1L)
+        var rendered = 0
+        var lastReported = -1
+        while (rendered.toLong() < totalFrames) {
+            check(!isCancelled()) { "Ekspor dibatalkan" }
+            checkEncoderDrainHealthy()
+            // Draw the already-uploaded still texture for this output frame.
+            // eglSwapBuffers alone would otherwise submit an undefined/cleared surface.
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            val ptsUs = rendered.toLong() * 1_000_000L / fps
+            check(EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, ptsUs * 1_000L)) {
+                "Gagal menetapkan timestamp frame gambar"
+            }
+            check(EGL14.eglSwapBuffers(eglDisplay, eglSurface)) {
+                "Gagal mengirim frame gambar ke encoder EGL"
+            }
+            lastPresentationTimeUs = ptsUs
+            rendered++
+            val progress = (rendered * 100L / totalFrames).toInt().coerceIn(1, 99)
+            if (progress != lastReported) {
+                onProgress(progress)
+                lastReported = progress
+            }
+        }
+        checkEncoderDrainHealthy()
+        return rendered
     }
 
     /** Render one full-frame bitmap at an explicit media timestamp (microseconds). */
@@ -149,15 +360,16 @@ class NativeVideoEncoder(
         }
         check(EGL14.eglSwapBuffers(eglDisplay, eglSurface)) { "Gagal mengirim frame ke encoder EGL" }
         lastPresentationTimeUs = presentationTimeUs
-        drainEncoder(endOfStream = false)
+        checkEncoderDrainHealthy()
     }
 
     @Synchronized
     fun finish() {
         check(started && !finished) { "Encoder belum aktif atau sudah selesai" }
         try {
+            checkEncoderDrainHealthy()
             codec?.signalEndOfInputStream()
-            drainEncoder(endOfStream = true)
+            awaitEncoderDrain()
             check(muxerStarted && trackIndex >= 0) { "Encoder tidak menghasilkan track video MP4" }
             writeAudioSamples()
             finished = true
@@ -166,43 +378,79 @@ class NativeVideoEncoder(
         }
     }
 
-    private fun drainEncoder(endOfStream: Boolean) {
+    /**
+     * Continuously drain MediaCodec output away from the EGL producer thread.
+     * This prevents output-buffer polling and muxer writes from throttling frame submission.
+     */
+    private fun startEncoderDrainWorker() {
         val encoder = codec ?: error("MediaCodec tidak tersedia")
-        var sawEndOfStream = false
-        // Surface encoders on software-backed emulators can take several seconds to
-        // publish the final output buffer after EOS. Use a wall-clock deadline rather
-        // than a small fixed poll count, while still failing deterministically.
-        val eosDeadlineNanos = if (endOfStream) System.nanoTime() + 15_000_000_000L else Long.MAX_VALUE
-        while (!sawEndOfStream) {
-            val outputIndex = encoder.dequeueOutputBuffer(bufferInfo, if (endOfStream) 10_000L else 0L)
-            when {
-                outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> {
-                    if (!endOfStream) return
-                    check(System.nanoTime() < eosDeadlineNanos) {
-                        "Timeout 15 detik menunggu frame terakhir dari encoder"
+        encoderDrainFailure = null
+        encoderDrainStopRequested = false
+        encoderDrainSawEos = false
+        encoderDrainThread = Thread({
+            val info = MediaCodec.BufferInfo()
+            try {
+                while (!encoderDrainStopRequested && !encoderDrainSawEos) {
+                    val outputIndex = encoder.dequeueOutputBuffer(info, 10_000L)
+                    when {
+                        outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
+                        outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            check(!muxerStarted) { "Format output encoder berubah lebih dari sekali" }
+                            val format = encoder.outputFormat
+                            trackIndex = muxer?.addTrack(format) ?: error("MP4 muxer tidak tersedia")
+                            muxer?.start()
+                            muxerStarted = true
+                        }
+                        outputIndex >= 0 -> {
+                            try {
+                                val encoded = encoder.getOutputBuffer(outputIndex)
+                                if (info.size > 0 && encoded != null &&
+                                    (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                                    check(muxerStarted) { "Data encoder datang sebelum format MP4 siap" }
+                                    encoded.position(info.offset)
+                                    encoded.limit(info.offset + info.size)
+                                    muxer?.writeSampleData(trackIndex, encoded, info)
+                                }
+                                if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                                    encoderDrainSawEos = true
+                                }
+                            } finally {
+                                encoder.releaseOutputBuffer(outputIndex, false)
+                            }
+                        }
                     }
                 }
-                outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                    check(!muxerStarted) { "Format output encoder berubah lebih dari sekali" }
-                    val format = encoder.outputFormat
-                    trackIndex = muxer?.addTrack(format) ?: error("MP4 muxer tidak tersedia")
-                    muxer?.start()
-                    muxerStarted = true
-                }
-                outputIndex >= 0 -> {
-                    val encoded = encoder.getOutputBuffer(outputIndex)
-                    if (bufferInfo.size > 0 && encoded != null &&
-                        (bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
-                        check(muxerStarted) { "Data encoder datang sebelum format MP4 siap" }
-                        encoded.position(bufferInfo.offset)
-                        encoded.limit(bufferInfo.offset + bufferInfo.size)
-                        muxer?.writeSampleData(trackIndex, encoded, bufferInfo)
-                    }
-                    sawEndOfStream = (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
-                    encoder.releaseOutputBuffer(outputIndex, false)
-                }
+            } catch (error: Throwable) {
+                encoderDrainFailure = error
+            }
+        }, "NativeEncoderDrain").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun checkEncoderDrainHealthy() {
+        encoderDrainFailure?.let { throw IllegalStateException("Pembacaan output encoder gagal", it) }
+    }
+
+    private fun awaitEncoderDrain() {
+        val worker = encoderDrainThread ?: error("Thread output encoder belum aktif")
+        worker.join(20_000L)
+        check(!worker.isAlive) { "Timeout 20 detik menunggu output encoder selesai" }
+        encoderDrainThread = null
+        checkEncoderDrainHealthy()
+        check(encoderDrainSawEos) { "Encoder berhenti tanpa penanda akhir stream" }
+    }
+
+    private fun stopEncoderDrainWorker() {
+        encoderDrainStopRequested = true
+        val worker = encoderDrainThread
+        if (worker != null && worker !== Thread.currentThread()) {
+            try { worker.join(1_000L) } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
             }
         }
+        encoderDrainThread = null
     }
 
 
@@ -310,17 +558,33 @@ class NativeVideoEncoder(
         }
 
     private fun releaseResources() {
+        stopEncoderDrainWorker()
         if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
             if (eglContext != EGL14.EGL_NO_CONTEXT && eglSurface != EGL14.EGL_NO_SURFACE) {
                 EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)
+                try { decoderInputSurface?.release() } catch (_: Exception) {}
+                decoderInputSurface = null
+                try { decoderSurfaceTexture?.release() } catch (_: Exception) {}
+                decoderSurfaceTexture = null
                 if (textureId != 0) GLES20.glDeleteTextures(1, intArrayOf(textureId), 0)
+                if (decoderTextureId != 0) GLES20.glDeleteTextures(1, intArrayOf(decoderTextureId), 0)
                 if (program != 0) GLES20.glDeleteProgram(program)
+                if (decoderProgram != 0) GLES20.glDeleteProgram(decoderProgram)
             }
             EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
             if (eglSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(eglDisplay, eglSurface)
             if (eglContext != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(eglDisplay, eglContext)
             EGL14.eglTerminate(eglDisplay)
         }
+        try { decoderInputSurface?.release() } catch (_: Exception) {}
+        decoderInputSurface = null
+        try { decoderSurfaceTexture?.release() } catch (_: Exception) {}
+        decoderSurfaceTexture = null
+        decoderFrameSemaphore.drainPermits()
+        decoderTextureId = 0
+        decoderProgram = 0
+        decoderTextureMatrixHandle = -1
+        decoderSamplerHandle = -1
         textureId = 0
         textureInitialized = false
         positionHandle = -1
@@ -356,6 +620,7 @@ class NativeVideoEncoder(
 
     companion object {
         private const val EGL_RECORDABLE_ANDROID = 0x3142
+        private const val GLES11Ext_GL_TEXTURE_EXTERNAL_OES = 0x8D65
 
         private const val VERTEX_SHADER = """
             attribute vec4 aPosition;
@@ -364,6 +629,16 @@ class NativeVideoEncoder(
             void main() {
                 gl_Position = aPosition;
                 vTextureCoord = aTextureCoord;
+            }
+        """
+        private const val OES_FRAGMENT_SHADER = """
+            #extension GL_OES_EGL_image_external : require
+            precision mediump float;
+            varying vec2 vTextureCoord;
+            uniform samplerExternalOES uTexture;
+            uniform mat4 uTextureMatrix;
+            void main() {
+                gl_FragColor = texture2D(uTexture, (uTextureMatrix * vec4(vTextureCoord, 0.0, 1.0)).xy);
             }
         """
         private const val FRAGMENT_SHADER = """

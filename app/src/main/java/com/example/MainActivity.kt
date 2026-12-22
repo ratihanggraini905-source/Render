@@ -18,6 +18,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -25,7 +26,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
@@ -50,8 +50,16 @@ class MainActivity : ComponentActivity() {
     private val nativeRenderExecutor = Executors.newSingleThreadExecutor()
     private val nativeRenderCancelled = AtomicBoolean(false)
     @Volatile private var nativeEncoder: NativeVideoEncoder? = null
+    // Reuse one mutable frame bitmap per render session to avoid full-frame allocation churn.
+    @Volatile private var nativeFrameBitmap: android.graphics.Bitmap? = null
     @Volatile private var nativeRenderOutput: File? = null
     @Volatile private var nativeRenderTitle: String = "fast-render-studio"
+
+    private fun releaseNativeFrameBitmap() {
+        val bitmap = nativeFrameBitmap
+        nativeFrameBitmap = null
+        if (bitmap != null && !bitmap.isRecycled) bitmap.recycle()
+    }
     private var pendingWebPermissionRequest: PermissionRequest? = null
 
     private val pickMediaLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -79,23 +87,24 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MyApplicationTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    WebViewEditorScreen(
-                        modifier = Modifier.padding(innerPadding),
-                        onWebViewCreated = { webView ->
-                            webViewRef = webView
-                        },
-                        onOpenPicker = { type ->
-                            pendingPickType = type
-                            when (type) {
-                                "video" -> pickMediaLauncher.launch(arrayOf("video/*"))
-                                "image" -> pickMediaLauncher.launch(arrayOf("image/*"))
-                                "audio" -> pickMediaLauncher.launch(arrayOf("audio/*"))
-                                else -> pickMediaLauncher.launch(arrayOf("*/*"))
-                            }
-                        },
-                    )
-                }
+                // This screen has no app bars or scaffold chrome. Hosting the WebView
+                // directly avoids an unnecessary inset/padding measurement pass that
+                // can give AndroidView a zero-height viewport on edge-to-edge devices.
+                WebViewEditorScreen(
+                    modifier = Modifier.fillMaxSize(),
+                    onWebViewCreated = { webView ->
+                        webViewRef = webView
+                    },
+                    onOpenPicker = { type ->
+                        pendingPickType = type
+                        when (type) {
+                            "video" -> pickMediaLauncher.launch(arrayOf("video/*"))
+                            "image" -> pickMediaLauncher.launch(arrayOf("image/*"))
+                            "audio" -> pickMediaLauncher.launch(arrayOf("audio/*"))
+                            else -> pickMediaLauncher.launch(arrayOf("*/*"))
+                        }
+                    },
+                )
             }
         }
     }
@@ -319,6 +328,7 @@ class MainActivity : ComponentActivity() {
             nativeRenderExecutor.execute {
                 nativeEncoder?.close()
                 nativeEncoder = null
+                releaseNativeFrameBitmap()
                 nativeRenderOutput?.delete()
                 nativeRenderOutput = null
             }
@@ -357,7 +367,7 @@ class MainActivity : ComponentActivity() {
             val safeCallbackId = callbackId.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(64)
             if (safeCallbackId.isBlank()) return
             val payload = try {
-                NativeEncoderCapabilities.inspect().toString()
+                NativeEncoderCapabilities.inspect(this@MainActivity).toString()
             } catch (error: Exception) {
                 org.json.JSONObject()
                     .put("supported", false)
@@ -369,6 +379,231 @@ class MainActivity : ComponentActivity() {
                     "window.onNativeEncoderCapabilities && window.onNativeEncoderCapabilities('$safeCallbackId', $payload);",
                     null
                 )
+            }
+        }
+
+        @JavascriptInterface
+        fun renderNativeGpuVideo(
+            videoId: String,
+            width: Int,
+            height: Int,
+            fps: Int,
+            bitrateMbps: Float,
+            audioBitrateKbps: Int,
+            audioGain: Float,
+            durationSeconds: Float,
+            audioId: String,
+            title: String,
+            codecName: String,
+            callbackId: String
+        ) {
+            nativeRenderCancelled.set(false)
+            nativeRenderExecutor.execute {
+                var audioTemp: File? = null
+                var output: File? = null
+                var encoder: NativeVideoEncoder? = null
+                var decoderDiagnostic = "decoder belum terpilih"
+                try {
+                    check(nativeEncoder == null) { "Render native sedang berjalan" }
+                    val videoUri = importedMediaUris[videoId]
+                        ?: error("Sumber video GPU tidak ditemukan. Impor ulang video.")
+                    require(width in 2..3840 && height in 2..3840 && width % 2 == 0 && height % 2 == 0) {
+                        "Resolusi render tidak valid"
+                    }
+                    require(fps in 1..60) { "FPS tidak didukung" }
+                    val durationUs = (durationSeconds.coerceIn(0.1f, 600f) * 1_000_000L).toLong()
+                    val audioUri = audioId.takeIf { it.isNotBlank() }?.let {
+                        importedMediaUris[it] ?: error("Sumber audio timeline tidak ditemukan. Impor ulang audio.")
+                    }
+                    if (audioUri != null) {
+                        notifyWeb("window.onNativeGpuRenderStage && window.onNativeGpuRenderStage(" + org.json.JSONObject.quote(callbackId) + ", " + org.json.JSONObject.quote("audio") + ", " + org.json.JSONObject.quote("Mengonversi audio ke AAC") + ");")
+                        audioTemp = File(cacheDir, "native-gpu-audio-${System.nanoTime()}.m4a")
+                        NativeAudioTranscoder.transcode(
+                            this@MainActivity, audioUri, audioTemp, durationUs,
+                            audioBitrateKbps * 1000, audioGain
+                        )
+                    }
+                    check(!nativeRenderCancelled.get()) { "Ekspor dibatalkan" }
+                    val safeTitle = title.replace(Regex("[^A-Za-z0-9_-]"), "_")
+                        .take(80).ifBlank { "fast-render-studio" }
+                    nativeRenderTitle = safeTitle
+                    val outputFile = File(cacheDir, "native-gpu-${safeTitle}-${System.nanoTime()}.mp4")
+                    output = outputFile
+                    val activeEncoder = NativeVideoEncoder(
+                        outputFile, width, height, fps,
+                        (bitrateMbps.coerceIn(0.25f, 100f) * 1_000_000f).toInt(),
+                        audioTemp, durationUs, codecName,
+                        requireHardwareEncoder = true
+                    )
+                    encoder = activeEncoder
+                    notifyWeb("window.onNativeGpuRenderStage && window.onNativeGpuRenderStage(" + org.json.JSONObject.quote(callbackId) + ", " + org.json.JSONObject.quote("encoder") + ", " + org.json.JSONObject.quote("Membuka encoder AVC hardware dan EGL") + ");")
+                    activeEncoder.start()
+                    nativeEncoder = activeEncoder
+                    Log.i(
+                        "NativeGpuRender",
+                        "Encoder terpilih: ${activeEncoder.selectedEncoderName}; hardware=${activeEncoder.selectedEncoderHardware}; output=${width}x$height; fps=$fps"
+                    )
+                    notifyWeb("window.onNativeGpuRenderStage && window.onNativeGpuRenderStage(" + org.json.JSONObject.quote(callbackId) + ", " + org.json.JSONObject.quote("decoder") + ", " + org.json.JSONObject.quote("Membuka decoder video dan menghubungkan Surface GPU") + ");")
+                    val frames = NativeVideoDecoder.renderToEncoder(
+                        context = this@MainActivity,
+                        source = videoUri,
+                        encoder = activeEncoder,
+                        durationUs = durationUs,
+                        isCancelled = { nativeRenderCancelled.get() },
+                        onDecoderSelected = { name, hardware ->
+                            decoderDiagnostic = "$name (hardware=$hardware)"
+                        },
+                        onProgress = { progress ->
+                            notifyWeb(
+                                "window.onNativeGpuRenderProgress && window.onNativeGpuRenderProgress(" +
+                                    org.json.JSONObject.quote(callbackId) + ", $progress);"
+                            )
+                        }
+                    )
+                    check(!nativeRenderCancelled.get()) { "Ekspor dibatalkan" }
+                    check(frames > 0) { "Decoder GPU tidak menghasilkan frame" }
+                    check(activeEncoder.selectedEncoderHardware) { "Encoder yang terpilih bukan hardware; jalur GPU-to-GPU dibatalkan" }
+                    Log.i(
+                        "NativeGpuRender",
+                        "GPU-to-GPU session valid: decoder=$decoderDiagnostic, encoder=${activeEncoder.selectedEncoderName}, frames=$frames"
+                    )
+                    notifyWeb("window.onNativeGpuRenderStage && window.onNativeGpuRenderStage(" + org.json.JSONObject.quote(callbackId) + ", " + org.json.JSONObject.quote("finalize") + ", " + org.json.JSONObject.quote("Menyelesaikan encoding dan menyusun MP4") + ");")
+                    activeEncoder.finish()
+                    nativeEncoder = null
+                    check(outputFile.exists() && outputFile.length() > 12L) { "MP4 GPU hasil render kosong" }
+                    notifyWeb("window.onNativeGpuRenderStage && window.onNativeGpuRenderStage(" + org.json.JSONObject.quote(callbackId) + ", " + org.json.JSONObject.quote("save") + ", " + org.json.JSONObject.quote("Menyimpan hasil MP4 ke Galeri") + ");")
+                    saveVideoFileToGallery(outputFile, nativeRenderTitle)
+                    outputFile.delete()
+                    output = null
+                    val successDiagnostic = "decoder=$decoderDiagnostic; encoder=${activeEncoder.selectedEncoderName}; frames=$frames"
+                    notifyWeb(
+                        "window.onNativeGpuRenderFinished && window.onNativeGpuRenderFinished(" +
+                            org.json.JSONObject.quote(callbackId) + ", null, " +
+                            org.json.JSONObject.quote(successDiagnostic) + ");"
+                    )
+                } catch (error: Throwable) {
+                    try { encoder?.close() } catch (_: Exception) {}
+                    nativeEncoder = null
+                    output?.delete()
+                    val message = error.message ?: "Render GPU langsung gagal"
+                    Log.e("NativeGpuRender", "GPU-to-GPU gagal; decoder=$decoderDiagnostic", error)
+                    notifyWeb(
+                        "window.onNativeGpuRenderFinished && window.onNativeGpuRenderFinished(" +
+                            org.json.JSONObject.quote(callbackId) + ", " +
+                            org.json.JSONObject.quote(message) + ");"
+                    )
+                } finally {
+                    if (nativeEncoder === encoder) nativeEncoder = null
+                    audioTemp?.delete()
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun renderNativeStillImage(
+            base64Frame: String,
+            width: Int,
+            height: Int,
+            fps: Int,
+            bitrateMbps: Float,
+            audioBitrateKbps: Int,
+            audioGain: Float,
+            durationSeconds: Float,
+            audioId: String,
+            title: String,
+            codecName: String,
+            callbackId: String
+        ) {
+            nativeRenderCancelled.set(false)
+            nativeRenderExecutor.execute {
+                var audioTemp: File? = null
+                var output: File? = null
+                var encoder: NativeVideoEncoder? = null
+                var bitmap: android.graphics.Bitmap? = null
+                try {
+                    check(nativeEncoder == null) { "Render native sedang berjalan" }
+                    require(width in 2..3840 && height in 2..3840 && width % 2 == 0 && height % 2 == 0) {
+                        "Resolusi render tidak valid"
+                    }
+                    require(fps in 1..60) { "FPS tidak didukung" }
+                    val payload = base64Frame.substringAfter(',', base64Frame)
+                    require(payload.length <= 16_000_000) { "Gambar sumber terlalu besar untuk jalur GPU langsung" }
+                    val bytes = android.util.Base64.decode(payload, android.util.Base64.DEFAULT)
+                    bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        ?: error("Gambar sumber tidak dapat dibaca")
+                    require(bitmap!!.width == width && bitmap!!.height == height) {
+                        "Ukuran gambar sumber tidak cocok dengan resolusi render"
+                    }
+                    val durationUs = (durationSeconds.coerceIn(0.1f, 600f) * 1_000_000L).toLong()
+                    val audioUri = audioId.takeIf { it.isNotBlank() }?.let {
+                        importedMediaUris[it] ?: error("Sumber audio timeline tidak ditemukan. Impor ulang audio.")
+                    }
+                    if (audioUri != null) {
+                        notifyWeb("window.onNativeGpuRenderStage && window.onNativeGpuRenderStage(" +
+                            org.json.JSONObject.quote(callbackId) + ", " +
+                            org.json.JSONObject.quote("audio") + ", " +
+                            org.json.JSONObject.quote("Mengonversi audio ke AAC") + ");")
+                        audioTemp = File(cacheDir, "native-still-audio-${System.nanoTime()}.m4a")
+                        NativeAudioTranscoder.transcode(
+                            this@MainActivity, audioUri, audioTemp, durationUs,
+                            audioBitrateKbps * 1000, audioGain
+                        )
+                    }
+                    check(!nativeRenderCancelled.get()) { "Ekspor dibatalkan" }
+                    val safeTitle = title.replace(Regex("[^A-Za-z0-9_-]"), "_")
+                        .take(80).ifBlank { "fast-render-studio" }
+                    nativeRenderTitle = safeTitle
+                    val outputFile = File(cacheDir, "native-still-${safeTitle}-${System.nanoTime()}.mp4")
+                    output = outputFile
+                    val activeEncoder = NativeVideoEncoder(
+                        outputFile, width, height, fps,
+                        (bitrateMbps.coerceIn(0.25f, 100f) * 1_000_000f).toInt(),
+                        audioTemp, durationUs, codecName,
+                        requireHardwareEncoder = true
+                    )
+                    encoder = activeEncoder
+                    notifyWeb("window.onNativeGpuRenderStage && window.onNativeGpuRenderStage(" +
+                        org.json.JSONObject.quote(callbackId) + ", " +
+                        org.json.JSONObject.quote("encoder") + ", " +
+                        org.json.JSONObject.quote("Membuka encoder hardware dan tekstur GPU") + ");")
+                    activeEncoder.start()
+                    nativeEncoder = activeEncoder
+                    val frames = activeEncoder.renderStaticBitmap(
+                        bitmap!!, durationUs, { nativeRenderCancelled.get() }
+                    ) { progress ->
+                        notifyWeb("window.onNativeGpuRenderProgress && window.onNativeGpuRenderProgress(" +
+                            org.json.JSONObject.quote(callbackId) + ", $progress);")
+                    }
+                    check(!nativeRenderCancelled.get()) { "Ekspor dibatalkan" }
+                    notifyWeb("window.onNativeGpuRenderStage && window.onNativeGpuRenderStage(" +
+                        org.json.JSONObject.quote(callbackId) + ", " +
+                        org.json.JSONObject.quote("finalize") + ", " +
+                        org.json.JSONObject.quote("Menyelesaikan encoding gambar dan MP4") + ");")
+                    activeEncoder.finish()
+                    nativeEncoder = null
+                    check(outputFile.exists() && outputFile.length() > 12L) { "MP4 gambar hasil render kosong" }
+                    notifyWeb("window.onNativeGpuRenderStage && window.onNativeGpuRenderStage(" +
+                        org.json.JSONObject.quote(callbackId) + ", " +
+                        org.json.JSONObject.quote("save") + ", " +
+                        org.json.JSONObject.quote("Menyimpan hasil MP4 ke Galeri") + ");")
+                    saveVideoFileToGallery(outputFile, nativeRenderTitle)
+                    outputFile.delete()
+                    output = null
+                    notifyWeb("window.onNativeGpuRenderFinished && window.onNativeGpuRenderFinished(" +
+                        org.json.JSONObject.quote(callbackId) + ", null, " +
+                        org.json.JSONObject.quote("still-image GPU; encoder=${activeEncoder.selectedEncoderName}; frames=$frames") + ");")
+                } catch (error: Throwable) {
+                    try { encoder?.close() } catch (_: Exception) {}
+                    nativeEncoder = null
+                    output?.delete()
+                    notifyWeb("window.onNativeGpuRenderFinished && window.onNativeGpuRenderFinished(" +
+                        org.json.JSONObject.quote(callbackId) + ", " +
+                        org.json.JSONObject.quote(error.message ?: "Render gambar GPU gagal") + ");")
+                } finally {
+                    if (bitmap != null && !bitmap!!.isRecycled) bitmap!!.recycle()
+                    if (nativeEncoder === encoder) nativeEncoder = null
+                    audioTemp?.delete()
+                }
             }
         }
 
@@ -413,6 +648,8 @@ class MainActivity : ComponentActivity() {
                         audioTemp, durationUs, codecName
                     )
                     encoder.start()
+                    releaseNativeFrameBitmap()
+                    nativeFrameBitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
                     nativeRenderOutput = output
                     nativeEncoder = encoder
                     notifyWeb("window.onNativeRenderStarted && window.onNativeRenderStarted(${org.json.JSONObject.quote(callbackId)}, null);")
@@ -428,26 +665,36 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface
         fun submitNativeFrame(base64Data: String, presentationTimeUs: Long, callbackId: String) {
             nativeRenderExecutor.execute {
-                var bitmap: android.graphics.Bitmap? = null
                 try {
                     check(!nativeRenderCancelled.get()) { "Ekspor dibatalkan" }
                     val payload = base64Data.substringAfter(',', base64Data)
                     require(payload.length <= 12_000_000) { "Ukuran frame terlalu besar" }
                     val bytes = android.util.Base64.decode(payload, android.util.Base64.DEFAULT)
-                    bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                        ?: error("Frame dari timeline tidak dapat dibaca")
+                    val reusable = nativeFrameBitmap ?: error("Buffer frame native belum siap")
+                    val options = BitmapFactory.Options().apply {
+                        inMutable = true
+                        inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+                        inBitmap = reusable
+                    }
+                    val bitmap = try {
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                    } catch (_: IllegalArgumentException) {
+                        // Recover on decoders that reject inBitmap reuse for a particular frame.
+                        options.inBitmap = null
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.also { decoded ->
+                            if (reusable !== decoded && !reusable.isRecycled) reusable.recycle()
+                            nativeFrameBitmap = decoded
+                        }
+                    } ?: error("Frame dari timeline tidak dapat dibaca")
                     val encoder = nativeEncoder ?: error("Encoder native belum siap")
                     encoder.renderFrame(bitmap, presentationTimeUs)
-                    notifyWeb("window.onNativeFrameComplete && window.onNativeFrameComplete(${org.json.JSONObject.quote(callbackId)}, null);")
+                    notifyWeb("window.onNativeFrameComplete && window.onNativeFrameComplete(" + org.json.JSONObject.quote(callbackId) + ", null);")
                 } catch (error: Throwable) {
                     nativeRenderCancelled.set(true)
-                    notifyWeb("window.onNativeFrameComplete && window.onNativeFrameComplete(${org.json.JSONObject.quote(callbackId)}, ${org.json.JSONObject.quote(error.message ?: "Frame gagal diproses")});")
-                } finally {
-                    bitmap?.recycle()
+                    notifyWeb("window.onNativeFrameComplete && window.onNativeFrameComplete(" + org.json.JSONObject.quote(callbackId) + ", " + org.json.JSONObject.quote(error.message ?: "Frame gagal diproses") + ");")
                 }
             }
         }
-
         @JavascriptInterface
         fun finishNativeRender(callbackId: String) {
             nativeRenderExecutor.execute {
@@ -456,6 +703,7 @@ class MainActivity : ComponentActivity() {
                     val encoder = nativeEncoder ?: error("Encoder native tidak aktif")
                     encoder.finish()
                     nativeEncoder = null
+                    releaseNativeFrameBitmap()
                     val output = nativeRenderOutput ?: error("File hasil render tidak ditemukan")
                     check(output.exists() && output.length() > 12L) { "MP4 hasil render kosong" }
                     saveVideoFileToGallery(output, nativeRenderTitle)
@@ -465,6 +713,7 @@ class MainActivity : ComponentActivity() {
                 } catch (error: Throwable) {
                     nativeEncoder?.close()
                     nativeEncoder = null
+                    releaseNativeFrameBitmap()
                     nativeRenderOutput?.delete()
                     nativeRenderOutput = null
                     notifyWeb("window.onNativeRenderFinished && window.onNativeRenderFinished(${org.json.JSONObject.quote(callbackId)}, ${org.json.JSONObject.quote(error.message ?: "Finalisasi MP4 gagal")});")
@@ -519,7 +768,61 @@ fun WebViewEditorScreen(
                     setSupportZoom(false)
                     cacheMode = WebSettings.LOAD_DEFAULT
                 }
+                var initialPageLoaded = false
                 webViewClient = object : WebViewClient() {
+                    override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                        Log.i("RenderWebView", "Page started: $url")
+                        super.onPageStarted(view, url, favicon)
+                    }
+
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        super.onPageFinished(view, url)
+                        val webView = view ?: return
+                        webView.evaluateJavascript(
+                            "(function(){var d=document.documentElement,b=document.body,h=document.querySelector('.luxury-header');return JSON.stringify({ready:document.readyState,title:document.title,windowHeight:window.innerHeight,rootWidth:d?d.clientWidth:0,rootHeight:d?d.clientHeight:0,bodyWidth:b?b.clientWidth:0,bodyHeight:b?b.clientHeight:0,headerHeight:h?h.getBoundingClientRect().height:0,editor:!!document.getElementById('btnOpenRender')})})()"
+                        ) { result ->
+                            Log.i(
+                                "RenderWebView",
+                                "Page finished: $url native=${webView.width}x${webView.height} measured=${webView.measuredWidth}x${webView.measuredHeight} state=$result"
+                            )
+                        }
+                        // onPageFinished means navigation completed, not that the first
+                        // frame is ready to be drawn. Record the actual visual readiness.
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                            webView.postVisualStateCallback(
+                                android.os.SystemClock.uptimeMillis(),
+                                object : WebView.VisualStateCallback() {
+                                    override fun onComplete(requestId: Long) {
+                                        Log.i(
+                                            "RenderWebView",
+                                            "Visual state ready: native=${webView.width}x${webView.height} measured=${webView.measuredWidth}x${webView.measuredHeight} request=$requestId"
+                                        )
+                                    }
+                                }
+                            )
+                        }
+                    }
+                    override fun onReceivedError(
+                        view: WebView?,
+                        request: android.webkit.WebResourceRequest?,
+                        error: android.webkit.WebResourceError?
+                    ) {
+                        super.onReceivedError(view, request, error)
+                        if (request?.isForMainFrame == true) {
+                            Log.e("RenderWebView", "Main page load failed: ${error?.errorCode} ${error?.description} url=${request.url}")
+                            view?.post {
+                                Toast.makeText(ctx, "Editor gagal dimuat. Tutup lalu buka kembali aplikasi.", Toast.LENGTH_LONG).show()
+                            }
+                        } else {
+                            Log.w("RenderWebView", "Resource failed: ${error?.errorCode} ${error?.description} url=${request?.url}")
+                        }
+                    }
+
+                    override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                        Log.e("RenderWebView", "WebView renderer exited. crashed=${detail?.didCrash()} priority=${detail?.rendererPriorityAtExit()}")
+                        return true
+                    }
+
                     override fun shouldInterceptRequest(
                         view: WebView?,
                         request: android.webkit.WebResourceRequest?
@@ -537,13 +840,36 @@ fun WebViewEditorScreen(
                     }
                 }
                 webChromeClient = object : WebChromeClient() {
+                    override fun onConsoleMessage(message: android.webkit.ConsoleMessage): Boolean {
+                        val line = "JS ${message.messageLevel()}: ${message.message()} (${message.sourceId()}:${message.lineNumber()})"
+                        if (message.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) {
+                            Log.e("RenderWebView", line)
+                        } else {
+                            Log.d("RenderWebView", line)
+                        }
+                        return true
+                    }
+
                     override fun onPermissionRequest(request: PermissionRequest) {
                         (ctx as? MainActivity)?.handleWebPermissionRequest(request)
                             ?: request.deny()
                     }
                 }
                 addJavascriptInterface((ctx as MainActivity).AndroidBridge(ctx), "Android")
-                loadUrl("https://appassets.androidplatform.net/assets/index.html")
+                // Wait until Compose assigns a real native viewport before the first
+                // navigation, avoiding initialization against a transient 0px height.
+                addOnLayoutChangeListener { view, left, top, right, bottom, _, _, _, _ ->
+                    val width = right - left
+                    val height = bottom - top
+                    Log.i("RenderWebView", "Native layout: ${width}x${height}, measured=${view.measuredWidth}x${view.measuredHeight}")
+                    if (!initialPageLoaded && width > 0 && height > 0) {
+                        initialPageLoaded = true
+                        view.post {
+                            Log.i("RenderWebView", "Loading editor after non-zero layout: ${view.width}x${view.height}")
+                            (view as WebView).loadUrl("https://appassets.androidplatform.net/assets/index.html")
+                        }
+                    }
+                }
                 onWebViewCreated(this)
             }
         }

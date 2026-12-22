@@ -64,6 +64,14 @@ object NativeAudioTranscoder {
             var decoderOutputDone = false
             var encoderInputDone = false
             var encoderOutputDone = false
+            var lastProgressNanos = System.nanoTime()
+            val stallTimeoutNanos = 30_000_000_000L
+
+            fun ensureCodecProgress() {
+                check(System.nanoTime() - lastProgressNanos < stallTimeoutNanos) {
+                    "Timeout 30 detik: proses konversi audio AAC tidak menerima data dari codec"
+                }
+            }
 
             fun drainAacOutput() {
                 while (!encoderOutputDone) {
@@ -71,12 +79,14 @@ object NativeAudioTranscoder {
                     when {
                         outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> return
                         outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            lastProgressNanos = System.nanoTime()
                             check(!muxerStarted) { "Format AAC berubah lebih dari sekali" }
                             trackIndex = muxer!!.addTrack(encoder!!.outputFormat)
                             muxer!!.start()
                             muxerStarted = true
                         }
                         outputIndex >= 0 -> {
+                            lastProgressNanos = System.nanoTime()
                             val encoded = encoder!!.getOutputBuffer(outputIndex)
                             if (encodeInfo.size > 0 && encoded != null &&
                                 (encodeInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
@@ -96,6 +106,7 @@ object NativeAudioTranscoder {
                 if (!decoderInputDone) {
                     val inputIndex = decoder!!.dequeueInputBuffer(10_000L)
                     if (inputIndex >= 0) {
+                        lastProgressNanos = System.nanoTime()
                         val inputBuffer = decoder!!.getInputBuffer(inputIndex) ?: error("Input decoder tidak tersedia")
                         inputBuffer.clear()
                         val sampleTime = extractor.sampleTime
@@ -118,8 +129,9 @@ object NativeAudioTranscoder {
                 if (!decoderOutputDone) {
                     val outputIndex = decoder!!.dequeueOutputBuffer(decodeInfo, 10_000L)
                     when {
-                        outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> Unit
+                        outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> { lastProgressNanos = System.nanoTime() }
                         outputIndex >= 0 -> {
+                            lastProgressNanos = System.nanoTime()
                             val pcm = decoder!!.getOutputBuffer(outputIndex)
                             val eos = (decodeInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
                             if (decodeInfo.size > 0 && pcm != null && !encoderInputDone) {
@@ -129,7 +141,13 @@ object NativeAudioTranscoder {
                                 var consumedBytes = 0
                                 while (pcm.hasRemaining()) {
                                     val encoderInput = encoder!!.dequeueInputBuffer(10_000L)
-                                    if (encoderInput < 0) { drainAacOutput(); continue }
+                                    if (encoderInput < 0) {
+                                        drainAacOutput()
+                                        // This inner loop used to bypass the outer watchdog when
+                                        // a vendor AAC encoder stopped accepting PCM input.
+                                        ensureCodecProgress()
+                                        continue
+                                    }
                                     val target = encoder!!.getInputBuffer(encoderInput) ?: error("Input AAC tidak tersedia")
                                     target.clear()
                                     var chunkSize = minOf(pcm.remaining(), target.remaining())
@@ -163,6 +181,12 @@ object NativeAudioTranscoder {
                                             encoder!!.queueInputBuffer(encoderInput, 0, 0, maxDurationUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                                             queued = true
                                             encoderInputDone = true
+                                            lastProgressNanos = System.nanoTime()
+                                        } else {
+                                            // Bound the EOS hand-off too; some codec implementations
+                                            // never return another input buffer after decoder EOS.
+                                            drainAacOutput()
+                                            ensureCodecProgress()
                                         }
                                     }
                                 }
@@ -172,6 +196,9 @@ object NativeAudioTranscoder {
                 }
 
                 drainAacOutput()
+                check(System.nanoTime() - lastProgressNanos < stallTimeoutNanos) {
+                    "Timeout 30 detik: proses konversi audio AAC tidak menerima data dari codec"
+                }
             }
             check(muxerStarted) { "Audio AAC tidak berhasil dibuat" }
         } catch (error: Throwable) {
@@ -215,6 +242,8 @@ object NativeAudioTranscoder {
         var pendingConsumedBytes = 0L
         var inputDone = false
         var outputDone = false
+        var lastProgressNanos = System.nanoTime()
+        val stallTimeoutNanos = 30_000_000_000L
         try {
             encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             encoder.start()
@@ -223,6 +252,7 @@ object NativeAudioTranscoder {
                 if (!inputDone) {
                     val inputIndex = encoder.dequeueInputBuffer(10_000L)
                     if (inputIndex >= 0) {
+                        lastProgressNanos = System.nanoTime()
                         val input = encoder.getInputBuffer(inputIndex) ?: error("Input PCM AAC tidak tersedia")
                         input.clear()
                         if (pendingPcm == null) {
@@ -272,11 +302,13 @@ object NativeAudioTranscoder {
                 val outputIndex = encoder.dequeueOutputBuffer(info, 10_000L)
                 when {
                     outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        lastProgressNanos = System.nanoTime()
                         trackIndex = muxer.addTrack(encoder.outputFormat)
                         muxer.start()
                         muxerStarted = true
                     }
                     outputIndex >= 0 -> {
+                        lastProgressNanos = System.nanoTime()
                         val encoded = encoder.getOutputBuffer(outputIndex)
                         if (info.size > 0 && encoded != null && (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
                             check(muxerStarted) { "Format AAC belum siap" }
@@ -287,6 +319,9 @@ object NativeAudioTranscoder {
                         outputDone = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
                         encoder.releaseOutputBuffer(outputIndex, false)
                     }
+                }
+                check(System.nanoTime() - lastProgressNanos < stallTimeoutNanos) {
+                    "Timeout 30 detik: proses konversi PCM ke AAC tidak menerima data dari codec"
                 }
             }
             check(muxerStarted) { "Audio PCM tidak berhasil dikonversi ke AAC" }

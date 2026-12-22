@@ -13,7 +13,9 @@ import org.junit.runner.Description
 import org.junit.rules.TestWatcher
 import org.junit.Rule
 import android.util.Log
+import android.os.Build
 import android.os.SystemClock
+import android.media.MediaCodecList
 import android.webkit.WebResourceResponse
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -21,9 +23,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
@@ -41,6 +46,61 @@ class NativeRenderPipelineInstrumentedTest {
         }
         override fun failed(error: Throwable, description: Description) {
             Log.e("NativeRenderTest", "FAIL ${description.methodName}", error)
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun editorWebViewLoadsVisibleEditorShell() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            var pageState: String? = null
+            repeat(40) {
+                val latch = CountDownLatch(1)
+                scenario.onActivity { activity ->
+                    val field = MainActivity::class.java.getDeclaredField("webViewRef")
+                    field.isAccessible = true
+                    val webView = field.get(activity) as? android.webkit.WebView
+                    if (webView == null) {
+                        pageState = "WebView was not created"
+                        latch.countDown()
+                    } else {
+                        webView.evaluateJavascript(
+                            "(function(){var d=document.documentElement,b=document.body,h=document.querySelector('.luxury-header'),r=h?h.getBoundingClientRect():null,s=b?getComputedStyle(b):null;var ok=document.readyState==='complete'&&window.innerHeight>0&&!!d&&d.clientHeight>0&&!!document.getElementById('btnOpenRender')&&!!b&&b.clientWidth>0&&b.clientHeight>0&&!!r&&r.width>0&&r.height>0&&s&&s.visibility==='visible';return ok?'READY':'WAIT window='+window.innerHeight+' root='+ (d?d.clientWidth+'x'+d.clientHeight:'missing')+' body='+(b?b.clientWidth+'x'+b.clientHeight:'missing')+' bodyRect='+(b?b.getBoundingClientRect().width+'x'+b.getBoundingClientRect().height:'missing')+' cssHeight='+(s?s.height:'missing')+' display='+(s?s.display:'missing')+' header='+(r?r.width+'x'+r.height:'missing')})()"
+                        ) { value ->
+                            val nativeReady = webView.width > 0 && webView.height > 0 &&
+                                webView.measuredWidth > 0 && webView.measuredHeight > 0 &&
+                                webView.isAttachedToWindow &&
+                                webView.visibility == android.view.View.VISIBLE
+                            if (value == "\"READY\"" && nativeReady) {
+                                // Verify the DOM state has reached a frame that WebView
+                                // is ready to draw, not merely that JavaScript can inspect it.
+                                webView.postVisualStateCallback(
+                                    SystemClock.uptimeMillis(),
+                                    object : android.webkit.WebView.VisualStateCallback() {
+                                        override fun onComplete(requestId: Long) {
+                                            pageState = if (webView.isAttachedToWindow &&
+                                                webView.visibility == android.view.View.VISIBLE &&
+                                                webView.width > 0 && webView.height > 0
+                                            ) {
+                                                "\"READY\""
+                                            } else {
+                                                "WAIT visual callback but WebView is not visibly attached"
+                                            }
+                                            latch.countDown()
+                                        }
+                                    }
+                                )
+                            } else {
+                                pageState = "WAIT native=${webView.width}x${webView.height} measured=${webView.measuredWidth}x${webView.measuredHeight} attached=${webView.isAttachedToWindow} visibility=${webView.visibility} js=$value"
+                                latch.countDown()
+                            }
+                        }
+                    }
+                }
+                latch.await(500, TimeUnit.MILLISECONDS)
+                if (pageState == "\"READY\"") return@use
+                SystemClock.sleep(100)
+            }
+            assertTrue("Editor WebView did not expose a visible startup UI: $pageState", pageState == "\"READY\"")
         }
     }
 
@@ -144,6 +204,279 @@ class NativeRenderPipelineInstrumentedTest {
         } finally {
             outputs.forEach { it.delete() }
         }
+    }
+
+    @Test(timeout = 180_000)
+    fun nativeGpuDecoderToEncoderProducesPlayableMp4WithoutBitmapFrames() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val source = File(context.cacheDir, "gpu-source-fixture.mp4")
+        val output = File(context.cacheDir, "gpu-decoder-encoder-output.mp4")
+        try {
+            val sourceEncoder = NativeVideoEncoder(
+                output = source,
+                width = 160,
+                height = 120,
+                fps = 15,
+                bitrate = 700_000
+            )
+            sourceEncoder.start()
+            repeat(15) { frame ->
+                val bitmap = Bitmap.createBitmap(160, 120, Bitmap.Config.ARGB_8888)
+                bitmap.eraseColor(Color.rgb((frame * 19) % 255, (frame * 31) % 255, (frame * 47) % 255))
+                try {
+                    sourceEncoder.renderFrame(bitmap, frame * 1_000_000L / 15L)
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            sourceEncoder.finish()
+
+            val gpuEncoder = NativeVideoEncoder(
+                output = output,
+                width = 160,
+                height = 120,
+                fps = 15,
+                bitrate = 700_000
+            )
+            gpuEncoder.start()
+            val decodedFrames: Int
+            var gpuFinished = false
+            try {
+                decodedFrames = NativeVideoDecoder.renderToEncoder(
+                    context = context,
+                    source = Uri.fromFile(source),
+                    encoder = gpuEncoder,
+                    durationUs = 1_000_000L,
+                    isCancelled = { false },
+                    requireHardwareDecoder = false
+                )
+                gpuEncoder.finish()
+                gpuFinished = true
+            } finally {
+                if (!gpuFinished) gpuEncoder.close()
+            }
+
+            assertTrue("GPU decoder did not deliver frames: $decodedFrames", decodedFrames >= 12)
+            assertTrue("GPU-to-GPU output MP4 is missing", output.exists() && output.length() > 1024L)
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(output.absolutePath)
+                val videoTrack = (0 until extractor.trackCount).firstOrNull {
+                    extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_VIDEO_AVC
+                } ?: error("GPU-to-GPU output has no AVC track")
+                val format = extractor.getTrackFormat(videoTrack)
+                assertEquals(160, format.getInteger(MediaFormat.KEY_WIDTH))
+                assertEquals(120, format.getInteger(MediaFormat.KEY_HEIGHT))
+                extractor.selectTrack(videoTrack)
+                var samples = 0
+                var previousPts = -1L
+                val buffer = ByteBuffer.allocate(256 * 1024)
+                while (true) {
+                    buffer.clear()
+                    if (extractor.readSampleData(buffer, 0) < 0) break
+                    val pts = extractor.sampleTime
+                    assertTrue("GPU output timestamps must increase", previousPts < 0L || pts > previousPts)
+                    previousPts = pts
+                    samples++
+                    extractor.advance()
+                }
+                assertTrue("GPU-to-GPU output has too few frames: $samples", samples >= 12)
+            } finally {
+                extractor.release()
+            }
+        } finally {
+            source.delete()
+            output.delete()
+        }
+    }
+
+    @Test(timeout = 180_000)
+    fun hardwareGpuDecoderToEncoderProducesPlayableMp4WhenSupported() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assumeTrue("Hardware codec classification requires Android 10 or newer", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+
+        val codecs = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+        val hasHardwareDecoder = codecs.any { info ->
+            !info.isEncoder &&
+                info.isHardwareAccelerated &&
+                !info.isSoftwareOnly &&
+                info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true) }
+        }
+        val hasHardwareSurfaceEncoder = codecs.any { info ->
+            if (!info.isEncoder || !info.isHardwareAccelerated || info.isSoftwareOnly ||
+                info.supportedTypes.none { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true) }) {
+                false
+            } else {
+                runCatching {
+                    info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                        .colorFormats.contains(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                }.getOrDefault(false)
+            }
+        }
+        Log.i(
+            "NativeRenderTest",
+            "Strict hardware route availability: decoder=$hasHardwareDecoder, surfaceEncoder=$hasHardwareSurfaceEncoder"
+        )
+        assumeTrue(
+            "Device has no compatible hardware AVC decoder and Surface encoder; strict GPU route is unavailable",
+            hasHardwareDecoder && hasHardwareSurfaceEncoder
+        )
+
+        val source = File(context.cacheDir, "strict-hardware-gpu-source.mp4")
+        val output = File(context.cacheDir, "strict-hardware-gpu-output.mp4")
+        var sourceEncoder: NativeVideoEncoder? = null
+        var gpuEncoder: NativeVideoEncoder? = null
+        try {
+            sourceEncoder = NativeVideoEncoder(
+                output = source,
+                width = 160,
+                height = 120,
+                fps = 15,
+                bitrate = 700_000,
+                requireHardwareEncoder = true
+            )
+            sourceEncoder.start()
+            assertTrue("Source fixture encoder is not hardware", sourceEncoder.selectedEncoderHardware)
+            Log.i("NativeRenderTest", "Strict route fixture encoder: ${sourceEncoder.selectedEncoderName}")
+            repeat(15) { frame ->
+                val bitmap = Bitmap.createBitmap(160, 120, Bitmap.Config.ARGB_8888)
+                bitmap.eraseColor(Color.rgb((frame * 19) % 255, (frame * 31) % 255, (frame * 47) % 255))
+                try {
+                    sourceEncoder.renderFrame(bitmap, frame * 1_000_000L / 15L)
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            sourceEncoder.finish()
+            sourceEncoder = null
+
+            gpuEncoder = NativeVideoEncoder(
+                output = output,
+                width = 160,
+                height = 120,
+                fps = 15,
+                bitrate = 700_000,
+                requireHardwareEncoder = true
+            )
+            gpuEncoder.start()
+            assertTrue("Output encoder is not hardware", gpuEncoder.selectedEncoderHardware)
+            val decodedFrames = NativeVideoDecoder.renderToEncoder(
+                context = context,
+                source = Uri.fromFile(source),
+                encoder = gpuEncoder,
+                durationUs = 1_000_000L,
+                isCancelled = { false },
+                requireHardwareDecoder = true
+            )
+            assertTrue("Hardware decoder delivered too few frames: $decodedFrames", decodedFrames >= 12)
+            Log.i(
+                "NativeRenderTest",
+                "STRICT HARDWARE GPU ROUTE PASS: encoder=${gpuEncoder.selectedEncoderName}, frames=$decodedFrames"
+            )
+            gpuEncoder.finish()
+            gpuEncoder = null
+
+            assertTrue("Strict hardware GPU output MP4 is missing", output.exists() && output.length() > 1024L)
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(output.absolutePath)
+                val videoTrack = (0 until extractor.trackCount).firstOrNull {
+                    extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_VIDEO_AVC
+                } ?: error("Strict hardware GPU output has no AVC track")
+                extractor.selectTrack(videoTrack)
+                var samples = 0
+                while (true) {
+                    if (extractor.readSampleData(ByteBuffer.allocate(256 * 1024), 0) < 0) break
+                    samples++
+                    extractor.advance()
+                }
+                assertTrue("Strict hardware output has too few samples: $samples", samples >= 12)
+            } finally {
+                extractor.release()
+            }
+        } finally {
+            try { sourceEncoder?.close() } catch (_: Exception) {}
+            try { gpuEncoder?.close() } catch (_: Exception) {}
+            source.delete()
+            output.delete()
+        }
+    }
+
+    @Test(timeout = 120_000)
+    fun nativeStillImageGpuPathEncodesRepeatedFramesFromSingleBitmapUpload() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val output = File(context.cacheDir, "native-still-image-output.mp4")
+        val bitmap = Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(Color.rgb(30, 120, 210))
+        var encoder: NativeVideoEncoder? = null
+        try {
+            encoder = NativeVideoEncoder(
+                output = output,
+                width = 320,
+                height = 240,
+                fps = 15,
+                bitrate = 1_000_000
+            )
+            encoder.start()
+            val startedAt = SystemClock.elapsedRealtimeNanos()
+            val frames = encoder.renderStaticBitmap(bitmap, 1_000_000L, { false })
+            encoder.finish()
+            encoder = null
+            val elapsedSeconds = (SystemClock.elapsedRealtimeNanos() - startedAt) / 1_000_000_000.0
+            val throughput = frames / elapsedSeconds
+            Log.i(
+                "NativeRenderBenchmark",
+                "Still image: frames=$frames, elapsed=${"%.3f".format(java.util.Locale.US, elapsedSeconds)}s, throughput=${"%.2f".format(java.util.Locale.US, throughput)} fps"
+            )
+            assertEquals("One second at 15 FPS should produce 15 frames", 15, frames)
+            assertTrue("Still-image GPU output MP4 is missing", output.exists() && output.length() > 1024L)
+            assertTrue("Still-image throughput measurement is invalid", throughput.isFinite() && throughput > 0.0)
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(output.absolutePath)
+                val videoTrack = (0 until extractor.trackCount).firstOrNull {
+                    extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_VIDEO_AVC
+                } ?: error("Still-image output has no AVC video track")
+                extractor.selectTrack(videoTrack)
+                var samples = 0
+                var previousPts = -1L
+                val buffer = ByteBuffer.allocate(256 * 1024)
+                while (true) {
+                    buffer.clear()
+                    if (extractor.readSampleData(buffer, 0) < 0) break
+                    val pts = extractor.sampleTime
+                    assertTrue("Still-image timestamps must increase", previousPts < 0L || pts > previousPts)
+                    previousPts = pts
+                    samples++
+                    extractor.advance()
+                }
+                assertTrue("Still-image output has too few encoded samples: $samples", samples >= 14)
+            } finally {
+                extractor.release()
+            }
+        } finally {
+            try { encoder?.close() } catch (_: Exception) {}
+            bitmap.recycle()
+            output.delete()
+        }
+    }
+
+    @Test
+    fun deviceRenderTierProbeReturnsSupportedAutomaticFallback() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val capabilities = NativeEncoderCapabilities.inspect(context)
+        val tier = capabilities.getString("recommendedEngine")
+        assertTrue(
+            "Unknown automatic render tier: $tier",
+            tier in setOf("GPU_HARDWARE", "HARDWARE_CODEC", "SOFTWARE_FALLBACK", "LOW_MEMORY")
+        )
+        assertTrue("Physical RAM must be reported", capabilities.optLong("totalMemoryMb") > 0L)
+        assertTrue("Available RAM must be reported", capabilities.optLong("availableMemoryMb") > 0L)
+        assertTrue("Hardware decoder count must not be negative", capabilities.optInt("hardwareAvcDecoderCount") >= 0)
+        Log.i(
+            "NativeRenderBenchmark",
+            "Automatic render tier=$tier; RAM=${capabilities.optLong("totalMemoryMb")}MB; available=${capabilities.optLong("availableMemoryMb")}MB; hardwareDecoders=${capabilities.optInt("hardwareAvcDecoderCount")}"
+        )
     }
 
     @Test(timeout = 120_000)

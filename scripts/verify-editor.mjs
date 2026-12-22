@@ -27,7 +27,7 @@ const required = [
   "const mode=state.viz.mode||'bars'", "const anim = layer.anim || 'none'",
   'renderResolution', 'renderFps', 'renderAspect', 'renderVideoQuality',
   'renderAudioQuality', 'renderBitrateSlider', 'const restore =',
-  'function syncVideoLayers(', 'syncVideoLayers(state.currentTime, state.isPlaying)',
+  'function syncVideoLayers(', 'const playbackPreviewFrameDue = state.isPlaying && (now - lastPlaybackPreviewFrameAt >= 33)', 'if (playbackPreviewFrameDue) {', 'syncVideoLayers(state.currentTime, true);', 'syncVideoLayers(state.currentTime, false)',
   'function waitForRenderMediaReady(', 'async function seekTimelineVideos(',
   'waitForNativeCallback(\'submitNativeFrame\'', 'waitForNativeCallback(\'finishNativeRender\'',
   'async function sampleTimelineAudio(projectTime, samplePlaybackRate = 1)', 'audioEngine.offlineFreqData = null',
@@ -42,10 +42,10 @@ const required = [
   'getNativeEncoderCapabilities'
 ];
 for (const token of required) assert.ok(html.includes(token), `Missing feature contract: ${token}`);
-assert.ok(mainActivity.includes('NativeEncoderCapabilities.inspect()'), 'Missing Android bridge call to NativeEncoderCapabilities.inspect()');
-assert.ok(nativeEncoder.includes('object NativeEncoderCapabilities') && nativeEncoder.includes('fun inspect(): JSONObject'), 'Missing native encoder capability implementation');
+assert.ok(mainActivity.includes('NativeEncoderCapabilities.inspect(this@MainActivity)'), 'Missing Android bridge call to NativeEncoderCapabilities.inspect(context)');
+assert.ok(nativeEncoder.includes('object NativeEncoderCapabilities') && nativeEncoder.includes('fun inspect(context: Context): JSONObject'), 'Missing native encoder capability implementation');
 assert.ok(nativeEncoder.includes('COLOR_FormatSurface'), 'Native encoder probe must verify Surface input support');
-assert.ok(nativeVideoEncoder.includes('MediaCodec.createEncoderByType'), 'Native video encoder must create an AVC MediaCodec encoder');
+assert.ok(nativeVideoEncoder.includes('MediaCodecList(MediaCodecList.REGULAR_CODECS)') && nativeVideoEncoder.includes('MediaCodec.createByCodecName'), 'Native video encoder must enumerate and initialize compatible AVC MediaCodec encoders');
 assert.ok(nativeVideoEncoder.includes('createInputSurface()'), 'Native video encoder must use the codec input Surface');
 assert.ok(nativeVideoEncoder.includes('eglPresentationTimeANDROID'), 'Native video encoder must set deterministic EGL frame timestamps');
 assert.ok(nativeVideoEncoder.includes('MediaMuxer'), 'Native video encoder must mux MP4 output');
@@ -67,19 +67,18 @@ assert.ok(html.includes('window.onNativeFrameComplete') && html.includes('waitFo
 assert.ok(!html.includes('new MediaRecorder(') && !html.includes('canvas.captureStream('), 'Legacy WebView MediaRecorder export must be removed');
 assert.ok(!mainActivity.includes('fun saveRenderedVideo(') && !mainActivity.includes('saveVideoToGallery(videoBytes'), 'Legacy base64 MP4 save bridge must be removed');
 assert.ok(!html.includes('<option value="h265">'), 'Unsupported H.265 option must not be offered');
-assert.ok(html.includes('function presetIconMarkup('), 'RGB preset choices must render visual previews');
-assert.ok(html.includes('.viz-preview-svg rect') && html.includes('@keyframes vizPreviewBar'), 'RGB preset thumbnails must animate vertically');
+assert.ok(html.includes('function presetIconMarkup(index)') && html.includes('String(index + 1).padStart(2, \'0\')'), 'RGB preset choices must use lightweight numeric labels');
+assert.ok(html.includes('PRESET ${i + 1}') && html.includes('text-lg font-bold'), 'RGB preset choices must display readable numeric labels');
 assert.ok(html.includes('#presetGrid {') && html.includes('max-height: 240px;'), 'RGB preset list must have an independently bounded scroll area');
 assert.ok(html.includes('overflow-y: auto;') && html.includes('overscroll-behavior-y: contain;'), 'RGB preset scrolling must stay inside its own panel');
 assert.ok(html.includes('touch-action: pan-y;'), 'RGB preset list must accept vertical touch scrolling');
 assert.ok(html.includes('.viz-overlay-pick svg rect'), 'Overlay visualizer thumbnails must animate vertically');
 assert.ok(html.includes('performance.now()*.001'), 'Idle visualizer animation must use a live clock');
-assert.ok(html.includes('(!state.isRendering && state.viz.enabled)'), 'Enabled visualizer must repaint while the editor is idle');
+assert.ok(html.includes('liveAudioFrameDue', 'playbackPreviewFrameDue', 'idleVisualizerFrameDue') && html.includes('now - lastIdleVisualizerFrameAt >= 66'), 'Enabled visualizer must repaint while the editor is idle at a throttled frame rate');
 assert.ok(html.includes('const data=hasActiveAudio?audioEngine.getFreq():null'), 'Idle visualizer must use animated fallback values without active audio');
 assert.ok(html.includes('height: 100%;') && html.includes('overflow: hidden;'), 'Editor shell must stay inside the viewport instead of moving as one long page');
 assert.ok(html.includes('flex: 0 0 clamp(230px, 38dvh, 420px);'), 'Editor preview must retain a stable viewport slot');
 assert.ok(html.includes('flex: 1 1 0%;') && html.includes('min-height: 0;') && html.includes('height: auto;'), 'Active tool panel must own the remaining scrollable height');
-assert.ok(html.includes('@keyframes vizPreviewGroup'), 'Non-bar preset artwork must also have visible motion');
 assert.ok(html.includes('grid.scrollTop = previousScrollTop;'), 'Selecting a preset must preserve the preset-list scroll position');
 
 const presetModesMatch = html.match(/const presetModes = \[(.*?)\];/s);
