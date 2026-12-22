@@ -236,17 +236,20 @@ class NativeRenderPipelineInstrumentedTest {
                 bitrate = 700_000
             )
             gpuEncoder.start()
-            val decodedFrames = try {
-                NativeVideoDecoder.renderToEncoder(
+            val decodedFrames: Int
+            var gpuFinished = false
+            try {
+                decodedFrames = NativeVideoDecoder.renderToEncoder(
                     context = context,
                     source = Uri.fromFile(source),
                     encoder = gpuEncoder,
                     durationUs = 1_000_000L,
                     isCancelled = { false }
                 )
-            } finally {
                 gpuEncoder.finish()
-                gpuEncoder.close()
+                gpuFinished = true
+            } finally {
+                if (!gpuFinished) gpuEncoder.close()
             }
 
             assertTrue("GPU decoder did not deliver frames: $decodedFrames", decodedFrames >= 12)
