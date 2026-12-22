@@ -520,6 +520,7 @@ fun WebViewEditorScreen(
                     setSupportZoom(false)
                     cacheMode = WebSettings.LOAD_DEFAULT
                 }
+                var initialPageLoaded = false
                 webViewClient = object : WebViewClient() {
                     override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                         Log.i("RenderWebView", "Page started: $url")
@@ -529,8 +530,28 @@ fun WebViewEditorScreen(
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
                         view?.evaluateJavascript(
-                            "(function(){return JSON.stringify({ready:document.readyState,title:document.title,body:!!document.body,bodyWidth:document.body?document.body.clientWidth:0,bodyHeight:document.body?document.body.clientHeight:0,editor:!!document.getElementById('btnOpenRender')})})()"
-                        ) { result -> Log.i("RenderWebView", "Page finished: $url state=$result") }
+                            "(function(){var d=document.documentElement,b=document.body,h=document.querySelector('.luxury-header');return JSON.stringify({ready:document.readyState,title:document.title,windowHeight:window.innerHeight,rootWidth:d?d.clientWidth:0,rootHeight:d?d.clientHeight:0,bodyWidth:b?b.clientWidth:0,bodyHeight:b?b.clientHeight:0,headerHeight:h?h.getBoundingClientRect().height:0,editor:!!document.getElementById('btnOpenRender')})})()"
+                        ) { result ->
+                            Log.i(
+                                "RenderWebView",
+                                "Page finished: $url native=${view.width}x${view.height} measured=${view.measuredWidth}x${view.measuredHeight} state=$result"
+                            )
+                        }
+                        // onPageFinished means navigation completed, not that the first
+                        // frame is ready to be drawn. Record the actual visual readiness.
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                            view?.postVisualStateCallback(
+                                android.os.SystemClock.uptimeMillis(),
+                                object : WebView.VisualStateCallback() {
+                                    override fun onComplete(requestId: Long) {
+                                        Log.i(
+                                            "RenderWebView",
+                                            "Visual state ready: native=${view?.width}x${view?.height} measured=${view?.measuredWidth}x${view?.measuredHeight} request=$requestId"
+                                        )
+                                    }
+                                }
+                            )
+                        }
                     }
 
                     override fun onReceivedError(
@@ -587,7 +608,20 @@ fun WebViewEditorScreen(
                     }
                 }
                 addJavascriptInterface((ctx as MainActivity).AndroidBridge(ctx), "Android")
-                loadUrl("https://appassets.androidplatform.net/assets/index.html")
+                // Wait until Compose assigns a real native viewport before the first
+                // navigation, avoiding initialization against a transient 0px height.
+                addOnLayoutChangeListener { view, left, top, right, bottom, _, _, _, _ ->
+                    val width = right - left
+                    val height = bottom - top
+                    Log.i("RenderWebView", "Native layout: ${width}x${height}, measured=${view.measuredWidth}x${view.measuredHeight}")
+                    if (!initialPageLoaded && width > 0 && height > 0) {
+                        initialPageLoaded = true
+                        view.post {
+                            Log.i("RenderWebView", "Loading editor after non-zero layout: ${view.width}x${view.height}")
+                            (view as WebView).loadUrl("https://appassets.androidplatform.net/assets/index.html")
+                        }
+                    }
+                }
                 onWebViewCreated(this)
             }
         }
