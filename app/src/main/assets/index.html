@@ -2220,6 +2220,7 @@
         const gpuVideo = gpuVideoItem && gpuVideoItem.el;
         const gpuEligible = !!gpuVideoLayer && !!gpuVideo &&
           !state.viz.enabled &&
+          !!(codecCaps && codecCaps.hardwareAccelerated === true) &&
           Math.abs(Number(gpuVideoLayer.startTime) || 0) < 0.001 &&
           Number(gpuVideoLayer.duration) >= duration - 0.05 &&
           gpuVideo.videoWidth > 0 && gpuVideo.videoHeight > 0 &&
