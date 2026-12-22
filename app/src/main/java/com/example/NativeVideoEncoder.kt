@@ -39,6 +39,10 @@ class NativeVideoEncoder(
 ) : AutoCloseable {
     val outputWidth: Int get() = width
     val outputHeight: Int get() = height
+    @Volatile var selectedEncoderName: String? = null
+        private set
+    @Volatile var selectedEncoderHardware: Boolean = false
+        private set
     private var codec: MediaCodec? = null
     private var muxer: MediaMuxer? = null
     private var inputSurface: Surface? = null
@@ -139,6 +143,10 @@ class NativeVideoEncoder(
                     val surface = attempt.createInputSurface()
                     attempt.start()
                     codec = attempt
+                    selectedEncoderName = name
+                    selectedEncoderHardware = encoderInfos.firstOrNull { it.name == name }?.let {
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && it.isHardwareAccelerated && !it.isSoftwareOnly
+                    } == true
                     inputSurface = surface
                     break
                 } catch (error: Throwable) {
