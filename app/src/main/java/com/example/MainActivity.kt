@@ -436,6 +436,10 @@ class MainActivity : ComponentActivity() {
                     encoder = activeEncoder
                     activeEncoder.start()
                     nativeEncoder = activeEncoder
+                    Log.i(
+                        "NativeGpuRender",
+                        "Encoder terpilih: ${activeEncoder.selectedEncoderName}; hardware=${activeEncoder.selectedEncoderHardware}; output=${width}x$height; fps=$fps"
+                    )
                     val frames = NativeVideoDecoder.renderToEncoder(
                         context = this@MainActivity,
                         source = videoUri,
@@ -451,6 +455,11 @@ class MainActivity : ComponentActivity() {
                     )
                     check(!nativeRenderCancelled.get()) { "Ekspor dibatalkan" }
                     check(frames > 0) { "Decoder GPU tidak menghasilkan frame" }
+                    check(activeEncoder.selectedEncoderHardware) { "Encoder yang terpilih bukan hardware; jalur GPU-to-GPU dibatalkan" }
+                    Log.i(
+                        "NativeGpuRender",
+                        "GPU-to-GPU session valid: decoder hardware terpilih (lihat log NativeGpuRender), encoder=${activeEncoder.selectedEncoderName}, frames=$frames"
+                    )
                     activeEncoder.finish()
                     nativeEncoder = null
                     check(outputFile.exists() && outputFile.length() > 12L) { "MP4 GPU hasil render kosong" }
