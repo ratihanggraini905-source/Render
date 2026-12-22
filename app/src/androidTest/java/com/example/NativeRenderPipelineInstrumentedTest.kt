@@ -64,13 +64,32 @@ class NativeRenderPipelineInstrumentedTest {
                             "(function(){var d=document.documentElement,b=document.body,h=document.querySelector('.luxury-header'),r=h?h.getBoundingClientRect():null;return document.readyState==='complete'&&window.innerHeight>0&&!!d&&d.clientHeight>0&&!!document.getElementById('btnOpenRender')&&!!b&&b.clientWidth>0&&b.clientHeight>0&&!!r&&r.width>0&&r.height>0&&getComputedStyle(b).visibility==='visible'?'READY':'WAIT'})()"
                         ) { value ->
                             val nativeReady = webView.width > 0 && webView.height > 0 &&
-                                webView.measuredWidth > 0 && webView.measuredHeight > 0
-                            pageState = if (value == "\"READY\"" && nativeReady) {
-                                "\"READY\""
+                                webView.measuredWidth > 0 && webView.measuredHeight > 0 &&
+                                webView.isAttachedToWindow &&
+                                webView.visibility == android.view.View.VISIBLE
+                            if (value == "\"READY\"" && nativeReady) {
+                                // Verify the DOM state has reached a frame that WebView
+                                // is ready to draw, not merely that JavaScript can inspect it.
+                                webView.postVisualStateCallback(
+                                    SystemClock.uptimeMillis(),
+                                    object : android.webkit.WebView.VisualStateCallback() {
+                                        override fun onComplete(requestId: Long) {
+                                            pageState = if (webView.isAttachedToWindow &&
+                                                webView.visibility == android.view.View.VISIBLE &&
+                                                webView.width > 0 && webView.height > 0
+                                            ) {
+                                                "\"READY\""
+                                            } else {
+                                                "WAIT visual callback but WebView is not visibly attached"
+                                            }
+                                            latch.countDown()
+                                        }
+                                    }
+                                )
                             } else {
-                                "WAIT native=${webView.width}x${webView.height} measured=${webView.measuredWidth}x${webView.measuredHeight} js=$value"
+                                pageState = "WAIT native=${webView.width}x${webView.height} measured=${webView.measuredWidth}x${webView.measuredHeight} attached=${webView.isAttachedToWindow} visibility=${webView.visibility} js=$value"
+                                latch.countDown()
                             }
-                            latch.countDown()
                         }
                     }
                 }
