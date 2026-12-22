@@ -57,10 +57,15 @@ object NativeEncoderCapabilities {
             }
         }
 
-        val best = (0 until candidates.length()).mapNotNull { candidates.optJSONObject(it) }
+        val surfaceCandidates = (0 until candidates.length()).mapNotNull { candidates.optJSONObject(it) }
             .filter { it.optBoolean("surfaceInput") }
-            .sortedByDescending { it.optBoolean("hardwareAccelerated") }
-            .firstOrNull()
+        val best = surfaceCandidates.sortedWith(
+            compareByDescending<JSONObject> { it.optBoolean("hardwareAccelerated") }
+                .thenByDescending { it.optInt("maxWidth") * it.optInt("maxHeight") }
+        ).firstOrNull()
+        val hardwareSurfaceEncoderAvailable = surfaceCandidates.any {
+            it.optBoolean("hardwareAccelerated") && !it.optBoolean("softwareOnly")
+        }
 
         return JSONObject()
             .put("supported", best != null)
@@ -68,7 +73,14 @@ object NativeEncoderCapabilities {
             .put("codecCount", candidates.length())
             .put("selected", best ?: JSONObject.NULL)
             .put("codecs", candidates)
-            .put("nativeRenderReady", best != null)
-            .put("note", if (best != null) "Encoder AVC native dengan input Surface tersedia." else "Encoder AVC dengan input Surface tidak tersedia pada perangkat ini.")
+            .put("hardwareSurfaceEncoderAvailable", hardwareSurfaceEncoderAvailable)
+            // Encoder presence alone cannot prove a usable decoder-to-encoder route.
+            // The route is confirmed only after a real decode/encode session succeeds.
+            .put("nativeRenderReady", false)
+            .put("note", when {
+                hardwareSurfaceEncoderAvailable -> "Encoder hardware AVC dengan input Surface tersedia; decoder dan sesi GPU langsung masih harus diverifikasi saat render."
+                best != null -> "Hanya encoder Surface non-hardware terdeteksi; jalur GPU-to-GPU tidak tersedia."
+                else -> "Encoder AVC dengan input Surface tidak tersedia pada perangkat ini."
+            })
     }
 }
