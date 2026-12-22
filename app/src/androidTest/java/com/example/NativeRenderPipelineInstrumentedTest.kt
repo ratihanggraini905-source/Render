@@ -187,6 +187,7 @@ class NativeRenderPipelineInstrumentedTest {
         }
     }
 
+    @Test(timeout = 120_000)
     fun nativeTimelineVideoAndTranscodedAudioProducePlayableMp4Tracks() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val sourceAudio = File(context.cacheDir, "pipeline-source.m4a")
