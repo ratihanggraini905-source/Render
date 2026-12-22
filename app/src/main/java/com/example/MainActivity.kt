@@ -367,7 +367,7 @@ class MainActivity : ComponentActivity() {
             val safeCallbackId = callbackId.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(64)
             if (safeCallbackId.isBlank()) return
             val payload = try {
-                NativeEncoderCapabilities.inspect().toString()
+                NativeEncoderCapabilities.inspect(this@MainActivity).toString()
             } catch (error: Exception) {
                 org.json.JSONObject()
                     .put("supported", false)
