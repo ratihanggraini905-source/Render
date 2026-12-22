@@ -64,6 +64,7 @@ jobs:
         run: gradle :app:assembleDebug --stacktrace
 
       - name: Run native render pipeline on Android emulator
+        if: github.event_name != 'push' || github.ref == 'refs/heads/main'
         timeout-minutes: 45
         env:
           ANDROID_I_WANT_MY_TCG: yes
