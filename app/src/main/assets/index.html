@@ -2091,11 +2091,24 @@
     window.onNativeFrameComplete = settleNativeCallback;
     window.onNativeRenderFinished = settleNativeCallback;
     window.onNativeGpuRenderFinished = settleNativeCallback;
+    window.onNativeGpuRenderStage = function(callbackId, stage, detail) {
+      const labels = {
+        audio: 'Tahap 1/5 • ' + (detail || 'Menyiapkan audio AAC'),
+        encoder: 'Tahap 2/5 • ' + (detail || 'Membuka encoder hardware'),
+        decoder: 'Tahap 3/5 • ' + (detail || 'Membuka decoder dan Surface GPU'),
+        finalizing: 'Tahap 4/5 • ' + (detail || 'Menyelesaikan MP4'),
+        save: 'Tahap 5/5 • ' + (detail || 'Menyimpan hasil')
+      };
+      const status = document.getElementById('renderStatus');
+      if (status) status.textContent = labels[stage] || detail || 'Menyiapkan mesin render...';
+      const pct = document.getElementById('renderPctVal');
+      if (pct && stage !== 'save') pct.textContent = 'Menyiapkan';
+    };
     window.onNativeGpuRenderProgress = function(callbackId, progress) {
       const value = Math.max(0, Math.min(99, Number(progress) || 0));
       document.getElementById('renderBar').style.width = value + '%';
       document.getElementById('renderPctVal').textContent = value + '%';
-      document.getElementById('renderStatus').textContent = 'GPU-to-GPU: decoding and encoding video directly • ' + value + '%';
+      document.getElementById('renderStatus').textContent = 'GPU-to-GPU • frame video diproses: ' + value + '%';
     };
 
     async function seekTimelineVideos(projectTime) {

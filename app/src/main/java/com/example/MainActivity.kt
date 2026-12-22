@@ -416,6 +416,7 @@ class MainActivity : ComponentActivity() {
                         importedMediaUris[it] ?: error("Sumber audio timeline tidak ditemukan. Impor ulang audio.")
                     }
                     if (audioUri != null) {
+                        notifyWeb("window.onNativeGpuRenderStage && window.onNativeGpuRenderStage(" + org.json.JSONObject.quote(callbackId) + ", " + org.json.JSONObject.quote("audio") + ", " + org.json.JSONObject.quote("Mengonversi audio ke AAC") + ");")
                         audioTemp = File(cacheDir, "native-gpu-audio-${System.nanoTime()}.m4a")
                         NativeAudioTranscoder.transcode(
                             this@MainActivity, audioUri, audioTemp, durationUs,
@@ -435,12 +436,14 @@ class MainActivity : ComponentActivity() {
                         requireHardwareEncoder = true
                     )
                     encoder = activeEncoder
+                    notifyWeb("window.onNativeGpuRenderStage && window.onNativeGpuRenderStage(" + org.json.JSONObject.quote(callbackId) + ", " + org.json.JSONObject.quote("encoder") + ", " + org.json.JSONObject.quote("Membuka encoder AVC hardware dan EGL") + ");")
                     activeEncoder.start()
                     nativeEncoder = activeEncoder
                     Log.i(
                         "NativeGpuRender",
                         "Encoder terpilih: ${activeEncoder.selectedEncoderName}; hardware=${activeEncoder.selectedEncoderHardware}; output=${width}x$height; fps=$fps"
                     )
+                    notifyWeb("window.onNativeGpuRenderStage && window.onNativeGpuRenderStage(" + org.json.JSONObject.quote(callbackId) + ", " + org.json.JSONObject.quote("decoder") + ", " + org.json.JSONObject.quote("Membuka decoder video dan menghubungkan Surface GPU") + ");")
                     val frames = NativeVideoDecoder.renderToEncoder(
                         context = this@MainActivity,
                         source = videoUri,
@@ -464,9 +467,11 @@ class MainActivity : ComponentActivity() {
                         "NativeGpuRender",
                         "GPU-to-GPU session valid: decoder=$decoderDiagnostic, encoder=${activeEncoder.selectedEncoderName}, frames=$frames"
                     )
+                    notifyWeb("window.onNativeGpuRenderStage && window.onNativeGpuRenderStage(" + org.json.JSONObject.quote(callbackId) + ", " + org.json.JSONObject.quote("finalize") + ", " + org.json.JSONObject.quote("Menyelesaikan encoding dan menyusun MP4") + ");")
                     activeEncoder.finish()
                     nativeEncoder = null
                     check(outputFile.exists() && outputFile.length() > 12L) { "MP4 GPU hasil render kosong" }
+                    notifyWeb("window.onNativeGpuRenderStage && window.onNativeGpuRenderStage(" + org.json.JSONObject.quote(callbackId) + ", " + org.json.JSONObject.quote("save") + ", " + org.json.JSONObject.quote("Menyimpan hasil MP4 ke Galeri") + ");")
                     saveVideoFileToGallery(outputFile, nativeRenderTitle)
                     outputFile.delete()
                     output = null
