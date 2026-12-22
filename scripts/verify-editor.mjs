@@ -45,7 +45,7 @@ for (const token of required) assert.ok(html.includes(token), `Missing feature c
 assert.ok(mainActivity.includes('NativeEncoderCapabilities.inspect()'), 'Missing Android bridge call to NativeEncoderCapabilities.inspect()');
 assert.ok(nativeEncoder.includes('object NativeEncoderCapabilities') && nativeEncoder.includes('fun inspect(): JSONObject'), 'Missing native encoder capability implementation');
 assert.ok(nativeEncoder.includes('COLOR_FormatSurface'), 'Native encoder probe must verify Surface input support');
-assert.ok(nativeVideoEncoder.includes('MediaCodec.createEncoderByType'), 'Native video encoder must create an AVC MediaCodec encoder');
+assert.ok(nativeVideoEncoder.includes('MediaCodecList(MediaCodecList.REGULAR_CODECS)') && nativeVideoEncoder.includes('MediaCodec.createByCodecName'), 'Native video encoder must enumerate and initialize compatible AVC MediaCodec encoders');
 assert.ok(nativeVideoEncoder.includes('createInputSurface()'), 'Native video encoder must use the codec input Surface');
 assert.ok(nativeVideoEncoder.includes('eglPresentationTimeANDROID'), 'Native video encoder must set deterministic EGL frame timestamps');
 assert.ok(nativeVideoEncoder.includes('MediaMuxer'), 'Native video encoder must mux MP4 output');
