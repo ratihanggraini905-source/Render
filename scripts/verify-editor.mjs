@@ -69,6 +69,9 @@ assert.ok(!mainActivity.includes('fun saveRenderedVideo(') && !mainActivity.incl
 assert.ok(!html.includes('<option value="h265">'), 'Unsupported H.265 option must not be offered');
 assert.ok(html.includes('function presetIconMarkup('), 'RGB preset choices must render visual previews');
 assert.ok(html.includes('.viz-preview-svg rect') && html.includes('@keyframes vizPreviewBar'), 'RGB preset thumbnails must animate vertically');
+assert.ok(html.includes('#presetGrid {') && html.includes('max-height: 240px;'), 'RGB preset list must have an independently bounded scroll area');
+assert.ok(html.includes('overflow-y: auto;') && html.includes('overscroll-behavior-y: contain;'), 'RGB preset scrolling must stay inside its own panel');
+assert.ok(html.includes('touch-action: pan-y;'), 'RGB preset list must accept vertical touch scrolling');
 assert.ok(html.includes('.viz-overlay-pick svg rect'), 'Overlay visualizer thumbnails must animate vertically');
 assert.ok(html.includes('performance.now()*.001'), 'Idle visualizer animation must use a live clock');
 assert.ok(html.includes('(!state.isRendering && state.viz.enabled)'), 'Enabled visualizer must repaint while the editor is idle');
