@@ -27,9 +27,10 @@
       margin: 0;
       padding: 0;
       width: 100%;
-      max-width: 100vw;
+      height: 100%;
       min-height: 100dvh;
-      overflow-x: hidden;
+      max-width: 100vw;
+      overflow: hidden;
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       color: #f4f6f9;
       background-color: var(--obsidian);
@@ -71,6 +72,7 @@
     }
 
     .luxury-header {
+      flex: 0 0 auto;
       margin-top: 8px;
       padding: 8px 10px;
       border-radius: 14px;
@@ -81,6 +83,8 @@
 
     #previewWrapper {
       width: 100%;
+      flex: 0 0 clamp(230px, 38dvh, 420px);
+      min-height: 0;
       margin: 8px 0;
       padding: 0;
       height: clamp(230px, 38dvh, 420px);
@@ -106,6 +110,7 @@
     }
 
     .luxury-control-bar {
+      flex: 0 0 auto;
       margin-bottom: 6px;
       padding: 5px 8px;
       border-radius: 14px;
@@ -132,6 +137,7 @@
     }
 
     .luxury-tab-nav {
+      flex: 0 0 auto;
       margin-bottom: 6px;
       padding: 4px;
       border-radius: 14px;
@@ -143,9 +149,9 @@
     }
 
     .panel-scroll-area {
-      flex: 1;
-      min-height: 320px;
-      height: 100%;
+      flex: 1 1 0%;
+      min-height: 0;
+      height: auto;
       overflow-y: auto;
       overflow-x: hidden;
       -webkit-overflow-scrolling: touch;
@@ -230,6 +236,22 @@
     }
 
     .viz-preview-svg { overflow: visible; }
+    .viz-preview-svg > g,
+    .viz-preview-svg > path,
+    .viz-preview-svg > circle,
+    .viz-preview-svg > polygon,
+    .viz-preview-svg > polyline {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: vizPreviewGroup 1.35s ease-in-out infinite alternate;
+    }
+    .viz-preview-svg:nth-of-type(3n) > g { animation-delay: -450ms; }
+    .viz-preview-svg:nth-of-type(3n + 2) > g { animation-delay: -900ms; }
+    .viz-preview-svg line { transform-box: fill-box; transform-origin: center; animation: vizPreviewWave 850ms ease-in-out infinite alternate; }
+    @keyframes vizPreviewGroup {
+      from { transform: translateY(1px) scale(.88); opacity: .72; }
+      to { transform: translateY(-1px) scale(1.08); opacity: 1; }
+    }
 
     /* Keep the 40 RGB preset choices in their own touch-scroll region. */
     #presetGrid {
@@ -1582,12 +1604,16 @@
 
     function renderPresetGrid() {
       const grid = document.getElementById('presetGrid');
+      const previousScrollTop = grid.scrollTop;
       let html = '';
       for (let i = 0; i < 40; i++) {
         const active = state.viz.preset === i;
         html += `<button type="button" onclick="applyPreset(${i})" aria-label="RGB Visualizer preset ${i + 1}" title="RGB Visualizer preset ${i + 1}" class="${active ? 'gold-btn' : 'dark-btn'} rounded-lg p-1 flex flex-col items-center gap-0.5 text-[9px] font-mono"><span class="w-full h-8">${presetIconMarkup(i)}</span><span>P${i + 1}</span></button>`;
       }
       grid.innerHTML = html;
+      // Rebuilding the buttons to highlight a preset must not jump the user's
+      // nested preset list back to the top on Android WebView.
+      grid.scrollTop = previousScrollTop;
       const presetModes = ['bars','mirror','line','dualwave','bottom','circle','circlewave','radial','eqled','particles','ring','geometric','starburst','matrix','helix','tunnel','diamond','arc','ribbon','radar','hourglass','peaks','dotswave','crossburst','spiral','orbit','oscilloscope','petals','wavefield','circularDots','staircase','comet','equalizer3d','trianglePulse','radialClock','sunrise','helixOrbit','pulseGrid','ripple','fan'];
       window.applyPreset = (i) => {
         pushHistory();
