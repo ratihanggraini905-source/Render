@@ -1950,7 +1950,8 @@
         const selected = info && info.selected;
         if (info && info.supported && selected) {
           const type = selected.hardwareAccelerated ? 'hardware' : 'software';
-          target.textContent = 'Encoder Android: AVC ' + type + ' ' + selected.name + ' • batas terdeteksi ' + selected.maxWidth + '×' + selected.maxHeight + ', ' + selected.maxFps + ' FPS. Jalur render native aktif.';
+          const gpuEncoder = selected.hardwareAccelerated === true && selected.softwareOnly !== true && selected.surfaceInput === true;
+          target.textContent = 'Encoder Android: AVC ' + type + ' ' + selected.name + ' • batas terdeteksi ' + selected.maxWidth + '×' + selected.maxHeight + ', ' + selected.maxFps + ' FPS. ' + (gpuEncoder ? 'Encoder hardware tersedia; GPU-to-GPU menunggu verifikasi decoder dan sesi render.' : 'Encoder kompatibel tersedia, tetapi bukan encoder hardware untuk GPU-to-GPU.');
         } else {
           target.textContent = 'Encoder Android: input Surface AVC tidak ditemukan. Ekspor native tidak dapat dijalankan pada perangkat ini.';
         }
