@@ -2208,17 +2208,19 @@
         // latest spectrum on the intervening frames. This preserves smooth video FPS.
         const audioSampleEvery = Math.max(1, Math.ceil(fps / 15));
         const renderStartedAt = performance.now();
+        // Skip asynchronous video seeking entirely for projects without visible video layers.
+        const hasVisibleVideoLayers = state.layers.some(layer => layer.visible && layer.type === 'video');
         for (let i = 0; i < total; i++) {
           if (state.renderCancelled) throw new Error('Ekspor dibatalkan.');
           const t = i / fps;
-          await seekTimelineVideos(t);
+          if (hasVisibleVideoLayers) await seekTimelineVideos(t);
           if (state.viz.enabled && i % audioSampleEvery === 0) {
             const samplePlaybackRate = Math.min(8, Math.max(1, audioSampleEvery / fps * 60));
             await sampleTimelineAudio(t, samplePlaybackRate);
           }
           else if (!state.viz.enabled) audioEngine.offlineFreqData = null;
           state.currentTime = t;
-          syncVideoLayers(t, false);
+          if (hasVisibleVideoLayers) syncVideoLayers(t, false);
           drawFrame(ctx, width, outHeight, t, true, true);
           const data = canvas.toDataURL('image/jpeg', frameTransferQuality).split(',')[1];
           await waitForNativeCallback('submitNativeFrame', data, Math.round(t * 1000000));
