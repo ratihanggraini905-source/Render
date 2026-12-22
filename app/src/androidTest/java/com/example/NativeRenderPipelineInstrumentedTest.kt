@@ -9,6 +9,11 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
+import org.junit.runner.Description
+import org.junit.rules.TestWatcher
+import org.junit.Rule
+import android.util.Log
+import android.os.SystemClock
 import android.webkit.WebResourceResponse
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -26,6 +31,19 @@ import kotlin.math.sin
 
 @RunWith(AndroidJUnit4::class)
 class NativeRenderPipelineInstrumentedTest {
+    @get:Rule
+    val progressWatcher = object : TestWatcher() {
+        override fun starting(description: Description) {
+            Log.i("NativeRenderTest", "START ${description.methodName}")
+        }
+        override fun succeeded(description: Description) {
+            Log.i("NativeRenderTest", "PASS ${description.methodName}")
+        }
+        override fun failed(error: Throwable, description: Description) {
+            Log.e("NativeRenderTest", "FAIL ${description.methodName}", error)
+        }
+    }
+
     @Test(timeout = 120_000)
     fun importedAndroidMediaSupportsByteRangeRequests() {
         val file = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "range-fixture.bin")
@@ -125,6 +143,47 @@ class NativeRenderPipelineInstrumentedTest {
             }
         } finally {
             outputs.forEach { it.delete() }
+        }
+    }
+
+    @Test(timeout = 120_000)
+    fun nativeEncoderThroughputBaselineIsMeasured() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val output = File(context.cacheDir, "native-throughput-baseline.mp4")
+        val width = 640
+        val height = 360
+        val fps = 30
+        val frameCount = 60
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        var encoder: NativeVideoEncoder? = null
+        try {
+            encoder = NativeVideoEncoder(
+                output = output,
+                width = width,
+                height = height,
+                fps = fps,
+                bitrate = 4_000_000
+            )
+            encoder.start()
+            val startedAt = SystemClock.elapsedRealtimeNanos()
+            repeat(frameCount) { frame ->
+                bitmap.eraseColor(Color.rgb((frame * 17) % 255, (frame * 29) % 255, (frame * 43) % 255))
+                encoder.renderFrame(bitmap, frame * 1_000_000L / fps)
+            }
+            encoder.finish()
+            encoder = null
+            val elapsedSeconds = (SystemClock.elapsedRealtimeNanos() - startedAt) / 1_000_000_000.0
+            val measuredFps = frameCount / elapsedSeconds
+            Log.i(
+                "NativeRenderBenchmark",
+                "Baseline: ${frameCount} frames at ${width}x${height}, elapsed=${"%.3f".format(java.util.Locale.US, elapsedSeconds)}s, throughput=${"%.2f".format(java.util.Locale.US, measuredFps)} fps"
+            )
+            assertTrue("Benchmark MP4 output is missing", output.exists() && output.length() > 1024L)
+            assertTrue("Native encoder throughput measurement is invalid", measuredFps.isFinite() && measuredFps > 0.0)
+        } finally {
+            try { encoder?.close() } catch (_: Exception) {}
+            bitmap.recycle()
+            output.delete()
         }
     }
 
