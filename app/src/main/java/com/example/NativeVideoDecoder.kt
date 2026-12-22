@@ -65,7 +65,7 @@ object NativeVideoDecoder {
                         ?: return@mapNotNull null
                     val supportsSize = try {
                         info.getCapabilitiesForType(type).videoCapabilities
-                            ?.areSizeSupported(sourceWidth, sourceHeight) == true
+                            ?.isSizeSupported(sourceWidth, sourceHeight) == true
                     } catch (_: Exception) {
                         false
                     }
