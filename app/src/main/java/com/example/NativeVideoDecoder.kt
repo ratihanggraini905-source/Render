@@ -175,8 +175,11 @@ object NativeVideoDecoder {
                             encoder.renderDecoderTextureFrame(normalizedPtsUs)
                             lastOutputUs = normalizedPtsUs
                             renderedFrames++
+                            // The first decoded frame has PTS zero. Keep the UI from
+                            // reporting 0% after real work has started: 1% means at least
+                            // one frame was decoded and submitted to the encoder.
                             val progress = ((normalizedPtsUs * 100L) / durationUs)
-                                .toInt().coerceIn(0, 99)
+                                .toInt().coerceIn(1, 99)
                             if (progress != lastProgress) {
                                 onProgress(progress)
                                 lastProgress = progress
