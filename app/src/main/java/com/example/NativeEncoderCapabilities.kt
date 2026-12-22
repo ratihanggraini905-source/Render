@@ -80,8 +80,11 @@ object NativeEncoderCapabilities {
         val memoryInfo = ActivityManager.MemoryInfo().also { activityManager.getMemoryInfo(it) }
         val memoryClassMb = activityManager.memoryClass
         val availableMemoryMb = memoryInfo.availMem / (1024L * 1024L)
+        val totalMemoryMb = memoryInfo.totalMem / (1024L * 1024L)
+        // memoryClass is an app heap limit, not physical RAM; do not classify a
+        // normal 6 GB phone as low-memory just because its heap class is 256 MB.
         val lowMemory = activityManager.isLowRamDevice ||
-            memoryClassMb <= 256 || availableMemoryMb < 512L
+            totalMemoryMb <= 3_072L || availableMemoryMb < 384L
         val glesVersion = try {
             context.packageManager.systemAvailableFeatures
                 .firstOrNull { it.name == null && it.reqGlEsVersion > 0 }?.reqGlEsVersion ?: 0
@@ -104,6 +107,7 @@ object NativeEncoderCapabilities {
             .put("glesVersion", glesVersion)
             .put("memoryClassMb", memoryClassMb)
             .put("availableMemoryMb", availableMemoryMb)
+            .put("totalMemoryMb", totalMemoryMb)
             .put("lowMemory", lowMemory)
             .put("recommendedEngine", engine)
             // Encoder presence alone cannot prove a usable decoder-to-encoder route.
