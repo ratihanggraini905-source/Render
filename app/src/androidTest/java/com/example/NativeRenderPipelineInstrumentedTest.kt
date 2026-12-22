@@ -403,6 +403,65 @@ class NativeRenderPipelineInstrumentedTest {
     }
 
     @Test(timeout = 120_000)
+    fun nativeStillImageGpuPathEncodesRepeatedFramesFromSingleBitmapUpload() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val output = File(context.cacheDir, "native-still-image-output.mp4")
+        val bitmap = Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(Color.rgb(30, 120, 210))
+        var encoder: NativeVideoEncoder? = null
+        try {
+            encoder = NativeVideoEncoder(
+                output = output,
+                width = 320,
+                height = 240,
+                fps = 15,
+                bitrate = 1_000_000
+            )
+            encoder.start()
+            val startedAt = SystemClock.elapsedRealtimeNanos()
+            val frames = encoder.renderStaticBitmap(bitmap, 1_000_000L, { false })
+            encoder.finish()
+            encoder = null
+            val elapsedSeconds = (SystemClock.elapsedRealtimeNanos() - startedAt) / 1_000_000_000.0
+            val throughput = frames / elapsedSeconds
+            Log.i(
+                "NativeRenderBenchmark",
+                "Still image: frames=$frames, elapsed=${"%.3f".format(java.util.Locale.US, elapsedSeconds)}s, throughput=${"%.2f".format(java.util.Locale.US, throughput)} fps"
+            )
+            assertEquals("One second at 15 FPS should produce 15 frames", 15, frames)
+            assertTrue("Still-image GPU output MP4 is missing", output.exists() && output.length() > 1024L)
+            assertTrue("Still-image throughput measurement is invalid", throughput.isFinite() && throughput > 0.0)
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(output.absolutePath)
+                val videoTrack = (0 until extractor.trackCount).firstOrNull {
+                    extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_VIDEO_AVC
+                } ?: error("Still-image output has no AVC video track")
+                extractor.selectTrack(videoTrack)
+                var samples = 0
+                var previousPts = -1L
+                val buffer = ByteBuffer.allocate(256 * 1024)
+                while (true) {
+                    buffer.clear()
+                    if (extractor.readSampleData(buffer, 0) < 0) break
+                    val pts = extractor.sampleTime
+                    assertTrue("Still-image timestamps must increase", previousPts < 0L || pts > previousPts)
+                    previousPts = pts
+                    samples++
+                    extractor.advance()
+                }
+                assertTrue("Still-image output has too few encoded samples: $samples", samples >= 14)
+            } finally {
+                extractor.release()
+            }
+        } finally {
+            try { encoder?.close() } catch (_: Exception) {}
+            bitmap.recycle()
+            output.delete()
+        }
+    }
+
+    @Test(timeout = 120_000)
     fun nativeEncoderThroughputBaselineIsMeasured() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val output = File(context.cacheDir, "native-throughput-baseline.mp4")
