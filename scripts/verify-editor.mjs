@@ -27,7 +27,7 @@ const required = [
   "const mode=state.viz.mode||'bars'", "const anim = layer.anim || 'none'",
   'renderResolution', 'renderFps', 'renderAspect', 'renderVideoQuality',
   'renderAudioQuality', 'renderBitrateSlider', 'const restore =',
-  'function syncVideoLayers(', 'const playbackPreviewFrameDue = state.isPlaying && (now - lastPlaybackPreviewFrameAt >= 33)', 'if (playbackPreviewFrameDue) syncVideoLayers(state.currentTime, true)', 'syncVideoLayers(state.currentTime, false)',
+  'function syncVideoLayers(', 'const playbackPreviewFrameDue = state.isPlaying && (now - lastPlaybackPreviewFrameAt >= 33)', 'if (playbackPreviewFrameDue) {', 'syncVideoLayers(state.currentTime, true);', 'syncVideoLayers(state.currentTime, false)',
   'function waitForRenderMediaReady(', 'async function seekTimelineVideos(',
   'waitForNativeCallback(\'submitNativeFrame\'', 'waitForNativeCallback(\'finishNativeRender\'',
   'async function sampleTimelineAudio(projectTime, samplePlaybackRate = 1)', 'audioEngine.offlineFreqData = null',
