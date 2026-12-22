@@ -1998,6 +1998,7 @@
             : 'fa-solid fa-circle-check text-[#d4af37]';
         }
       }
+      window.setRenderUi = setRenderUi;
       function cancelWebRender() {
         if (!state.isRendering || state.renderCancelled) return;
         state.renderCancelled = true;
@@ -2159,7 +2160,7 @@
       canvas.width = width; canvas.height = outHeight;
       const restore = () => { canvas.width = oldSize.width; canvas.height = oldSize.height; drawFrame(ctx, canvas.width, canvas.height, state.currentTime, false); };
       state.isRendering = true; state.renderCancelled = false; state.isPlaying = false; state.currentTime = 0;
-      setRenderUi(true);
+      window.setRenderUi(true);
       bar.style.width = '0%';
       pct.textContent = '0%';
       try {
@@ -2215,7 +2216,7 @@
       } finally {
         state.isRendering = false;
         state.isPlaying = false;
-        setRenderUi(false);
+        window.setRenderUi(false);
         syncVideoLayers(state.currentTime, false);
         restore();
       }
