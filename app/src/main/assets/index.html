@@ -474,6 +474,15 @@
       </div>
 
       <div class="dark-card rounded-xl p-2.5 space-y-2 text-[10px]">
+        <div class="mb-2">
+          <label for="renderSpeedMode" class="text-muted-gold font-semibold block mb-0.5">Mode Render</label>
+          <select id="renderSpeedMode" class="w-full rounded px-2 py-1.5 text-[11px] font-semibold text-[#fbe89e]">
+            <option value="fast" selected>FAST GPU — Prioritas kecepatan</option>
+            <option value="balanced">BALANCED — Seimbang</option>
+            <option value="quality">HIGH QUALITY — Prioritas kualitas</option>
+          </select>
+          <p id="renderSpeedModeHint" class="text-[8px] text-muted-gold mt-1">720p • 24 FPS • bitrate 3 Mbps • AAC 128 kbps. Encoder hardware Android digunakan bila tersedia.</p>
+        </div>
         <div class="grid grid-cols-2 gap-2">
           <div>
             <div class="text-muted-gold mb-1">Mode</div>
@@ -1973,6 +1982,29 @@
       });
       document.getElementById('renderResolution').addEventListener('change', updateEstimates);
       document.getElementById('renderFps').addEventListener('change', updateEstimates);
+      document.getElementById('renderSpeedMode').addEventListener('change', applyRenderSpeedMode);
+
+      function applyRenderSpeedMode() {
+        const mode = document.getElementById('renderSpeedMode').value;
+        const presets = {
+          fast: {resolution: '720', fps: '24', quality: 'low', bitrate: '3', audio: '128',
+            hint: '720p • 24 FPS • bitrate 3 Mbps • AAC 128 kbps. Mengurangi beban frame dan transfer untuk ekspor lebih cepat.'},
+          balanced: {resolution: '1080', fps: '30', quality: 'medium', bitrate: '5', audio: '192',
+            hint: '1080p • 30 FPS • bitrate 5 Mbps • AAC 192 kbps. Seimbang antara kecepatan dan detail.'},
+          quality: {resolution: '1080', fps: '30', quality: 'high', bitrate: '8', audio: '192',
+            hint: '1080p • 30 FPS • bitrate 8 Mbps • AAC 192 kbps. Detail lebih tinggi dengan proses lebih berat.'}
+        };
+        const preset = presets[mode] || presets.fast;
+        document.getElementById('renderResolution').value = preset.resolution;
+        document.getElementById('renderFps').value = preset.fps;
+        document.getElementById('renderVideoQuality').value = preset.quality;
+        document.getElementById('renderBitrateSlider').value = preset.bitrate;
+        document.getElementById('renderBitrateVal').textContent = Number(preset.bitrate).toFixed(1) + ' Mbps';
+        document.getElementById('renderAudioQuality').value = preset.audio;
+        document.getElementById('renderSpeedModeHint').textContent = preset.hint;
+        updateEstimates();
+      }
+      applyRenderSpeedMode();
 
       function updateEstimates() {
         const bitrate = parseFloat(document.getElementById('renderBitrateSlider').value) || 8;
