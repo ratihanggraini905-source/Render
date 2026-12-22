@@ -48,6 +48,7 @@ class NativeVideoEncoder(
     private var decoderInputSurface: Surface? = null
     private var decoderProgram = 0
     private var decoderTextureMatrixHandle = -1
+    private var decoderSamplerHandle = -1
     private var positionHandle = -1
     private var textureHandle = -1
     private var samplerHandle = -1
@@ -139,6 +140,7 @@ class NativeVideoEncoder(
         GLES20.glTexParameteri(GLES11Ext_GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
         decoderProgram = createProgram(VERTEX_SHADER, OES_FRAGMENT_SHADER)
         decoderTextureMatrixHandle = GLES20.glGetUniformLocation(decoderProgram, "uTextureMatrix")
+        decoderSamplerHandle = GLES20.glGetUniformLocation(decoderProgram, "uTexture")
         val texture = android.graphics.SurfaceTexture(decoderTextureId)
         texture.setDefaultBufferSize(width, height)
         decoderSurfaceTexture = texture
@@ -169,7 +171,7 @@ class NativeVideoEncoder(
         GLES20.glVertexAttribPointer(positionHandle, 2, GLES20.GL_FLOAT, false, 0, position)
         GLES20.glEnableVertexAttribArray(textureHandle)
         GLES20.glVertexAttribPointer(textureHandle, 2, GLES20.GL_FLOAT, false, 0, coordinates)
-        GLES20.glUniform1i(samplerHandle, 0)
+        GLES20.glUniform1i(decoderSamplerHandle, 0)
         GLES20.glUniformMatrix4fv(decoderTextureMatrixHandle, 1, false, transform, 0)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         check(EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, presentationTimeUs * 1_000L)) {
@@ -383,7 +385,9 @@ class NativeVideoEncoder(
             if (eglContext != EGL14.EGL_NO_CONTEXT && eglSurface != EGL14.EGL_NO_SURFACE) {
                 EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)
                 if (textureId != 0) GLES20.glDeleteTextures(1, intArrayOf(textureId), 0)
+                if (decoderTextureId != 0) GLES20.glDeleteTextures(1, intArrayOf(decoderTextureId), 0)
                 if (program != 0) GLES20.glDeleteProgram(program)
+                if (decoderProgram != 0) GLES20.glDeleteProgram(decoderProgram)
             }
             EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
             if (eglSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(eglDisplay, eglSurface)
@@ -394,13 +398,11 @@ class NativeVideoEncoder(
         decoderInputSurface = null
         try { decoderSurfaceTexture?.release() } catch (_: Exception) {}
         decoderSurfaceTexture = null
-        if (decoderTextureId != 0 && eglDisplay != EGL14.EGL_NO_DISPLAY && eglContext != EGL14.EGL_NO_CONTEXT) {
-            try { GLES20.glDeleteTextures(1, intArrayOf(decoderTextureId), 0) } catch (_: Exception) {}
-        }
         decoderTextureId = 0
         if (decoderProgram != 0) GLES20.glDeleteProgram(decoderProgram)
         decoderProgram = 0
         decoderTextureMatrixHandle = -1
+        decoderSamplerHandle = -1
         textureId = 0
         textureInitialized = false
         positionHandle = -1
