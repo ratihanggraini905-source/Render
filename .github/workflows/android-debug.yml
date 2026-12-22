@@ -72,7 +72,7 @@ jobs:
           ls -l /dev/kvm
 
       - name: Run native render pipeline on Android emulator
-        if: always()
+        if: success()
         timeout-minutes: 45
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
