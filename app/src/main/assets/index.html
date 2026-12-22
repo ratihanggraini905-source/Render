@@ -1523,7 +1523,9 @@
         if (state.audioEl) state.audioEl.pause();
         state.audioEl = item.el;
         state.audioEl.muted = false;
-        audioEngine.attachAudioElement(state.audioEl);
+        // Keep imported audio on the native HTMLMediaElement path until the user
+        // explicitly starts playback. Creating/routing an AudioContext during import
+        // can leave WebView audio suspended or routed through an unresumed context.
         state.activeAudioId = item.id;
         state.viz.enabled = true;
         updateVizButton();
@@ -1687,11 +1689,26 @@
           syncVideoLayers(0, false);
           return;
         }
-        audioEngine.ensure();
         if (state.audioEl) {
-          try { await state.audioEl.play(); state.isPlaying = true; playIcon.className = 'fa-solid fa-stop text-xs'; }
-          catch (e) { state.isPlaying = true; playIcon.className = 'fa-solid fa-stop text-xs'; }
-          syncVideoLayers(state.audioEl.currentTime || state.currentTime, true);
+          // Initialize and resume WebAudio only from this user gesture, then attach
+          // the analyser once. This keeps the imported source at its native playback
+          // rate and avoids starting playback against a suspended AudioContext.
+          audioEngine.ensure();
+          audioEngine.attachAudioElement(state.audioEl);
+          if (audioEngine.ctx && audioEngine.ctx.state === 'suspended') {
+            try { await audioEngine.ctx.resume(); } catch (_) {}
+          }
+          try {
+            await state.audioEl.play();
+            state.isPlaying = true;
+            state.lastFrameTime = 0;
+            playIcon.className = 'fa-solid fa-stop text-xs';
+          } catch (e) {
+            state.isPlaying = false;
+            playIcon.className = 'fa-solid fa-play text-xs';
+            showToast('Audio tidak dapat diputar. Periksa format atau akses file audio.');
+          }
+          syncVideoLayers(state.audioEl.currentTime || state.currentTime, state.isPlaying);
         } else {
           state.isPlaying = true;
           playIcon.className = 'fa-solid fa-stop text-xs';
@@ -2115,6 +2132,7 @@
         showToast(state.renderCancelled ? 'Ekspor dibatalkan.' : 'Render native gagal.');
       } finally { state.isRendering = false; state.isPlaying = false; syncVideoLayers(state.currentTime, false); restore(); }
     }
+    let lastIdleVisualizerFrameAt = 0;
     function loop(now) {
       if (state.isPlaying) {
         const dt = (now - (state.lastFrameTime || now)) / 1000;
@@ -2132,7 +2150,12 @@
       }
       syncVideoLayers(state.currentTime, state.isPlaying);
       const liveAudio = !state.isRendering && !!(audioEngine.micStream || (state.audioEl && !state.audioEl.paused && !state.audioEl.ended));
-      if (state.isPlaying || liveAudio || (!state.isRendering && state.viz.enabled)) {
+      // While paused, keep the idle visualizer alive at 15 fps instead of
+      // repainting the full editor canvas on every 60 Hz animation callback.
+      const idleVisualizerFrameDue = !state.isRendering && state.viz.enabled &&
+        !state.isPlaying && !liveAudio && (now - lastIdleVisualizerFrameAt >= 66);
+      if (state.isPlaying || liveAudio || idleVisualizerFrameDue) {
+        if (idleVisualizerFrameDue) lastIdleVisualizerFrameAt = now;
         document.getElementById('timeDisplay').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(Math.ceil(state.duration))}`;
         document.getElementById('timelinePosText').textContent = `${fmtTime(state.currentTime)} / ${fmtTime(Math.ceil(state.duration))}`;
         if (!isTimelineSeeking) document.getElementById('timelineScrubber').value = state.currentTime;
