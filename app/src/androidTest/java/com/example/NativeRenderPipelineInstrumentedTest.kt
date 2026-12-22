@@ -244,7 +244,8 @@ class NativeRenderPipelineInstrumentedTest {
                     source = Uri.fromFile(source),
                     encoder = gpuEncoder,
                     durationUs = 1_000_000L,
-                    isCancelled = { false }
+                    isCancelled = { false },
+                    requireHardwareDecoder = false
                 )
                 gpuEncoder.finish()
                 gpuFinished = true
