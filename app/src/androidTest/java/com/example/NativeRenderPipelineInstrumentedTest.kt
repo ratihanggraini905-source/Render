@@ -24,6 +24,8 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
@@ -41,6 +43,42 @@ class NativeRenderPipelineInstrumentedTest {
         }
         override fun failed(error: Throwable, description: Description) {
             Log.e("NativeRenderTest", "FAIL ${description.methodName}", error)
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun editorWebViewLoadsVisibleEditorShell() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            var pageState: String? = null
+            repeat(40) {
+                val latch = CountDownLatch(1)
+                scenario.onActivity { activity ->
+                    val field = MainActivity::class.java.getDeclaredField("webViewRef")
+                    field.isAccessible = true
+                    val webView = field.get(activity) as? android.webkit.WebView
+                    if (webView == null) {
+                        pageState = "WebView was not created"
+                        latch.countDown()
+                    } else {
+                        webView.evaluateJavascript(
+                            "(function(){var b=document.body;var h=document.querySelector('.luxury-header');var r=h?h.getBoundingClientRect():null;return JSON.stringify({ready:document.readyState,title:document.title,editor:!!document.getElementById('btnOpenRender'),bodyWidth:b?b.clientWidth:0,bodyHeight:b?b.clientHeight:0,headerWidth:r?r.width:0,headerHeight:r?r.height:0,visibility:b?getComputedStyle(b).visibility:'missing'})})()"
+                        ) { value ->
+                            pageState = value
+                            latch.countDown()
+                        }
+                    }
+                }
+                latch.await(1, TimeUnit.SECONDS)
+                if (pageState?.contains("\\"editor\\":true") == true &&
+                    pageState?.contains("\\"headerHeight\\":0") == false) return@use
+                SystemClock.sleep(250)
+            }
+            assertTrue("Editor WebView did not expose a visible startup UI: $pageState",
+                pageState?.contains("\\"editor\\":true") == true &&
+                pageState?.contains("\\"bodyWidth\\":0") == false &&
+                pageState?.contains("\\"bodyHeight\\":0") == false &&
+                pageState?.contains("\\"headerHeight\\":0") == false &&
+                pageState?.contains("\\"visibility\\":\\"visible\\"") == true)
         }
     }
 
