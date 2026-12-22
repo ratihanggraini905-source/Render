@@ -15,6 +15,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.util.concurrent.TimeUnit
 
 /**
  * Native AVC video encoder: timestamped EGL frames are encoded directly to MP4.
@@ -49,6 +50,8 @@ class NativeVideoEncoder(
     private var decoderProgram = 0
     private var decoderTextureMatrixHandle = -1
     private var decoderSamplerHandle = -1
+    private val decoderFrameSync = Object()
+    private var decoderFrameAvailable = false
     private var positionHandle = -1
     private var textureHandle = -1
     private var samplerHandle = -1
@@ -143,6 +146,12 @@ class NativeVideoEncoder(
         decoderSamplerHandle = GLES20.glGetUniformLocation(decoderProgram, "uTexture")
         val texture = android.graphics.SurfaceTexture(decoderTextureId)
         texture.setDefaultBufferSize(width, height)
+        texture.setOnFrameAvailableListener {
+            synchronized(decoderFrameSync) {
+                decoderFrameAvailable = true
+                decoderFrameSync.notifyAll()
+            }
+        }
         decoderSurfaceTexture = texture
         return Surface(texture).also { decoderInputSurface = it }
     }
@@ -154,6 +163,18 @@ class NativeVideoEncoder(
         val texture = decoderSurfaceTexture ?: error("Surface decoder belum dibuat")
         require(presentationTimeUs >= 0 && presentationTimeUs > lastPresentationTimeUs) {
             "Timestamp frame harus meningkat secara monoton"
+        }
+        // SurfaceTexture callbacks arrive on an arbitrary thread. Wait for a real
+        // decoder buffer before latching it on the EGL/GL thread; otherwise updateTexImage()
+        // can silently reuse an older frame and produce duplicate output frames.
+        synchronized(decoderFrameSync) {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (!decoderFrameAvailable) {
+                val remaining = deadline - System.nanoTime()
+                check(remaining > 0L) { "Timeout menunggu frame decoder pada SurfaceTexture" }
+                TimeUnit.NANOSECONDS.timedWait(decoderFrameSync, remaining)
+            }
+            decoderFrameAvailable = false
         }
         makeEglCurrent()
         texture.updateTexImage()
@@ -384,6 +405,10 @@ class NativeVideoEncoder(
         if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
             if (eglContext != EGL14.EGL_NO_CONTEXT && eglSurface != EGL14.EGL_NO_SURFACE) {
                 EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)
+                try { decoderInputSurface?.release() } catch (_: Exception) {}
+                decoderInputSurface = null
+                try { decoderSurfaceTexture?.release() } catch (_: Exception) {}
+                decoderSurfaceTexture = null
                 if (textureId != 0) GLES20.glDeleteTextures(1, intArrayOf(textureId), 0)
                 if (decoderTextureId != 0) GLES20.glDeleteTextures(1, intArrayOf(decoderTextureId), 0)
                 if (program != 0) GLES20.glDeleteProgram(program)
@@ -398,8 +423,8 @@ class NativeVideoEncoder(
         decoderInputSurface = null
         try { decoderSurfaceTexture?.release() } catch (_: Exception) {}
         decoderSurfaceTexture = null
+        decoderFrameAvailable = false
         decoderTextureId = 0
-        if (decoderProgram != 0) GLES20.glDeleteProgram(decoderProgram)
         decoderProgram = 0
         decoderTextureMatrixHandle = -1
         decoderSamplerHandle = -1
