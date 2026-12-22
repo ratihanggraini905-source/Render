@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - fix/animated-visualizer-preview
       - fix/fast-render-functional-audit
       - test/full-tools-functional-audit
       - feature/frame-locked-render-preflight
@@ -15,6 +16,7 @@ on:
   pull_request:
     branches:
       - main
+      - fix/animated-visualizer-preview
   workflow_dispatch:
 
 concurrency:
@@ -59,12 +61,18 @@ jobs:
         run: node scripts/verify-editor.mjs
 
       - name: Build debug APK
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+        run: gradle :app:assembleDebug --stacktrace
+
+      - name: Enable KVM hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
 
       - name: Run native render pipeline on Android emulator
+        if: github.event_name != 'push' || github.ref == 'refs/heads/main'
         timeout-minutes: 45
-        env:
-          ANDROID_I_WANT_MY_TCG: yes
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -75,7 +83,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 1200
           script: |
-            bash -euo pipefail -c 'adb wait-for-device; ready=0; for attempt in $(seq 1 240); do boot_completed="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\\r")"; if [ "$boot_completed" = "1" ] && adb shell cmd package list packages >/dev/null 2>&1 && adb shell pm path android >/dev/null 2>&1; then ready=1; break; fi; sleep 3; done; test "$ready" -eq 1; adb shell df -h /data; adb shell getprop ro.build.version.sdk; adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0; adb shell settings put global animator_duration_scale 0; adb shell settings put global package_verifier_enable 0 || true; adb shell settings put global verifier_verify_adb_installs 0 || true; adb shell settings put global package_verifier_include_adb 0 || true; sed -i "s/org.gradle.jvmargs=-Xmx4g/org.gradle.jvmargs=-Xmx2g/; s/org.gradle.workers.max=4/org.gradle.workers.max=2/" gradle.properties; set +e; timeout 2400s gradle :app:connectedDebugAndroidTest --no-daemon --max-workers=2 --stacktrace --info; test_status=$?; adb logcat -d -t 12000 > "$GITHUB_WORKSPACE/emulator-logcat.txt" || true; exit "$test_status"'
+            bash -euo pipefail -c 'adb wait-for-device; ready=0; for attempt in $(seq 1 240); do boot_completed="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\\r")"; if [ "$boot_completed" = "1" ] && adb shell cmd package list packages >/dev/null 2>&1 && adb shell pm path android >/dev/null 2>&1; then ready=1; break; fi; sleep 3; done; test "$ready" -eq 1; adb shell df -h /data; adb shell getprop ro.build.version.sdk; adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0; adb shell settings put global animator_duration_scale 0; adb shell settings put global package_verifier_enable 0 || true; adb shell settings put global verifier_verify_adb_installs 0 || true; adb shell settings put global package_verifier_include_adb 0 || true; sed -i "s/org.gradle.jvmargs=-Xmx4g/org.gradle.jvmargs=-Xmx2g/; s/org.gradle.workers.max=4/org.gradle.workers.max=3/" gradle.properties; set +e; timeout 2400s gradle :app:connectedDebugAndroidTest --max-workers=3 --stacktrace; test_status=$?; adb logcat -d -t 12000 > "$GITHUB_WORKSPACE/emulator-logcat.txt" || true; exit "$test_status"'
 
       - name: Upload native render test diagnostics
         if: always()
