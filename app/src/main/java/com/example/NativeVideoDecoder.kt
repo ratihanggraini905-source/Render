@@ -7,6 +7,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
+import android.util.Log
 import android.view.Surface
 import java.util.concurrent.TimeUnit
 
@@ -93,6 +94,10 @@ object NativeVideoDecoder {
                     attempt.start()
                     decoder = attempt
                     started = true
+                    Log.i(
+                        "NativeGpuRender",
+                        "Decoder terpilih: ${candidate.name}; hardware=${Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && candidate.isHardwareAccelerated && !candidate.isSoftwareOnly}; mime=$mime; size=${sourceWidth}x$sourceHeight"
+                    )
                     break
                 } catch (error: Throwable) {
                     lastDecoderError = error
@@ -196,6 +201,7 @@ object NativeVideoDecoder {
                 }
             }
             check(renderedFrames > 0) { "Decoder tidak menghasilkan frame video" }
+            Log.i("NativeGpuRender", "Decoder menghasilkan $renderedFrames frame melalui SurfaceTexture/OES")
             onProgress(100)
             return renderedFrames
         } finally {
